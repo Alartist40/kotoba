@@ -1,0 +1,25 @@
+[package]
+name = "kotoba-lfm"
+version = "0.1.0"
+edition = "2021"
+authors = ["Kotoba Team"]
+description = "Method 1: Unified LFM3-Audio Real-Time Speech Translator with Dynamic VAD and Rolling Context"
+license = "MIT"
+
+[[bin]]
+name = "kotoba-lfm"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+axum = "0.7"
+tower = "0.4"
+tower-http = { version = "0.6", features = ["cors"] }
+
+[dev-dependencies]
+tempfile = "3"

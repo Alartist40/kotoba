@@ -1,0 +1,1383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Haru Studio · Kotoba</title>
+<style>
+  :root {
+    --bg: #0f1216;
+    --panel: #171b22;
+    --panel2: #1e232c;
+    --border: #2a313d;
+    --text: #e8ecf2;
+    --muted: #8b95a5;
+    --accent: #7aa2f7;
+    --green: #4ade80;
+    --amber: #f59e0b;
+    --red: #f87171;
+    --haru: #c084fc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 62px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+  .dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.warn { background: var(--amber); }
+  .dot.err { background: var(--red); }
+  .hdr-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .ram-wrap { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .ram-bar { width: 104px; height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
+  .ram-fill { height: 100%; background: var(--green); width: 0%; transition: width .3s; }
+  main {
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    gap: 14px;
+    padding: 14px 18px;
+    flex: 1;
+    max-width: 1320px;
+    width: 100%;
+    margin: 0 auto;
+  }
+  main.compact { grid-template-columns: 1fr; }
+  main.compact #settingsPanel { display: none; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  h2 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  input, select, textarea {
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font: inherit;
+    font-size: 13px;
+  }
+  textarea { resize: vertical; min-height: 52px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .check { flex-direction: row; align-items: center; gap: 7px; cursor: pointer; color: var(--text); font-size: 12px; }
+  button {
+    cursor: pointer;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 11px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    background: var(--panel2);
+    color: var(--text);
+  }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .primary { background: var(--accent); color: #0c1017; border-color: var(--accent); }
+  .danger { background: #3b1d22; color: var(--red); border-color: #6b2b34; }
+  .warnbtn { background: #332712; color: #f6d58c; border-color: #6b4c14; }
+  .sm { padding: 4px 8px; font-size: 12px; }
+  .talk-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .badges { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+  .badge {
+    font-size: 12px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .badge.ok { color: var(--green); border-color: #245c38; }
+  .badge.warn { color: var(--amber); border-color: #6b4c14; }
+  .badge.err { color: var(--red); border-color: #6b2b34; }
+  .speaker-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    transition: border-color .15s, color .15s;
+  }
+  .speaker-pill.you.active { border-color: var(--accent); color: var(--accent); }
+  .speaker-pill.haru.active { border-color: var(--haru); color: var(--haru); }
+  .presets { display: flex; flex-wrap: wrap; gap: 5px; }
+  .preset-wrap { display: inline-flex; align-items: center; gap: 2px; }
+  .preset-btn.active { border-color: var(--accent); color: var(--accent); background: #1d2738; }
+  canvas {
+    width: 100%;
+    height: 116px;
+    background: #10141a;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: block;
+  }
+  .transcript {
+    flex: 1;
+    min-height: 260px;
+    max-height: 520px;
+    overflow-y: auto;
+    background: #10141a;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    font-size: 15px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+  }
+  .banner {
+    padding: 8px 12px;
+    border-radius: 7px;
+    font-size: 12px;
+    background: #2b2416;
+    border: 1px solid #6b4c14;
+    color: #f6d58c;
+    display: none;
+  }
+  .banner.err { background: #301a1e; border-color: #6b2b34; color: #f8b4b4; }
+  .banner.ok { background: #162920; border-color: #245c38; color: #86efac; }
+  .banner.show { display: block; }
+  .kv-warn {
+    font-size: 11px;
+    color: #f6d58c;
+    background: #2b2416;
+    border: 1px solid #6b4c14;
+    border-radius: 6px;
+    padding: 5px 8px;
+    display: none;
+  }
+  .kv-warn.show { display: block; }
+  .voice-list { display: flex; flex-direction: column; gap: 6px; }
+  .voice-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .voice-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+  .export-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .shortcuts { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+  kbd {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-size: 10px;
+    color: var(--text);
+  }
+  .hint { font-size: 11px; color: var(--muted); }
+  .tip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    color: var(--accent);
+    font-size: 10px;
+    cursor: help;
+    margin-left: 4px;
+  }
+  .bottom-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(23, 27, 34, 0.96);
+    border-top: 1px solid var(--border);
+    padding: 8px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    z-index: 20;
+    backdrop-filter: blur(6px);
+  }
+  .bottom-actions { display: flex; gap: 8px; align-items: center; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { padding: 4px 10px; font-size: 12px; border-radius: 6px; background: transparent; border: 1px solid var(--border); color: var(--muted); }
+  .tab.active { background: var(--panel2); color: var(--accent); border-color: var(--accent); }
+  .hub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; padding: 14px 18px; max-width: 1320px; width: 100%; margin: 0 auto; }
+  .hub-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .hub-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .hub-meta { font-size: 12px; color: var(--muted); }
+  .hub-files { font-size: 11px; color: var(--text); background: var(--panel2); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .hub-missing { font-size: 11px; color: #f6d58c; background: #2b2416; border: 1px solid #6b4c14; border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .drop-toast { position: fixed; inset: 12px; border: 2px dashed var(--accent); border-radius: 12px; background: rgba(15, 18, 22, 0.88); color: var(--accent); font-size: 16px; font-weight: 700; display: none; align-items: center; justify-content: center; z-index: 50; pointer-events: none; }
+  .drop-toast.show { display: flex; }
+  .hidden { display: none !important; }
+  details summary { cursor: pointer; font-size: 12px; color: var(--accent); font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="dot" id="statusDot"></span>
+    Kotoba Studio
+    <span class="badge" id="engineBadge">Offline</span>
+    <div class="tabs">
+      <button class="tab active" id="tabDialogue">🎙 Dialogue</button>
+      <button class="tab" id="tabTranslate">🌐 Translate</button>
+      <button class="tab" id="tabImage">🎨 Image</button>
+      <button class="tab" id="tab3d">🧊 3D</button>
+      <button class="tab" id="tabHub">📦 Models</button>
+    </div>
+  </div>
+  <div class="hdr-right">
+    <div class="ram-wrap">
+      <span id="ramText">RAM: --</span>
+      <div class="ram-bar"><div class="ram-fill" id="ramFill"></div></div>
+    </div>
+    <button id="drawerBtn" class="sm">Hide Settings</button>
+  </div>
+</header>
+
+<main id="layout">
+  <section class="card" id="settingsPanel">
+    <h2>Engine</h2>
+    <label>Model (.gguf)
+      <select id="modelFile"></select>
+    </label>
+    <div class="row">
+      <label>Device
+        <select id="device">
+          <option value="Vulkan0">Vulkan0 (Mali-G720)</option>
+          <option value="CPU">CPU</option>
+          <option value="auto">auto</option>
+        </select>
+      </label>
+      <label>Max seconds (KV)
+        <input id="maxSeconds" type="number" min="15" max="3600" value="180">
+      </label>
+    </div>
+    <div id="kvWarn" class="kv-warn">High KV duration (&gt; 600 s): KV cache grows up to ~1.7 GB at 3600 s. Lower if RAM is tight.</div>
+    <label class="check">
+      <input type="checkbox" id="forceStart">
+      Override low-RAM guard
+    </label>
+    <div class="row3">
+      <button id="startBtn" class="primary">Start</button>
+      <button id="restartBtn" disabled>Restart</button>
+      <button id="stopBtn" class="danger" disabled>Stop</button>
+    </div>
+    <div class="hint" id="modelHint">Model: checking...</div>
+
+    <h2>Presets</h2>
+    <div class="presets" id="presets"></div>
+    <div class="row">
+      <input id="customPresetName" placeholder="new preset name" maxlength="24">
+      <button id="savePresetBtn" class="sm">Save Preset</button>
+    </div>
+
+    <h2>Language &amp; Voice</h2>
+    <div class="row">
+      <label>Language
+        <select id="language">
+          <option value="en">English (en)</option>
+          <option value="ja">日本語 (ja)</option>
+          <option value="zh">中文 (zh)</option>
+          <option value="ko">한국어 (ko)</option>
+          <option value="es">Español (es)</option>
+          <option value="fr">Français (fr)</option>
+          <option value="de">Deutsch (de)</option>
+          <option value="pt">Português (pt)</option>
+          <option value="ru">Русский (ru)</option>
+          <option value="auto">Auto</option>
+        </select>
+      </label>
+      <label>Voice
+        <select id="voice">
+          <option value="">Default (Haru)</option>
+        </select>
+      </label>
+    </div>
+
+    <details>
+      <summary>Voices (record 5s / preview / compile) <span class="tip" title="Voice cloning tip: record 3+ seconds of clean, single-speaker speech with no background music or echo.">?</span></summary>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+        <div class="hint">Tip: 3+ s of clean speech, single speaker, no background music.</div>
+        <input id="voiceName" placeholder="voice name (e.g. me)" maxlength="48">
+        <div class="row">
+          <button id="recordVoiceBtn" class="sm">Record 5s</button>
+          <input id="voiceFile" type="file" accept=".wav,.gguf">
+        </div>
+        <button id="uploadVoiceBtn" class="sm">Save Uploaded File</button>
+        <div class="voice-list" id="voiceList"></div>
+        <div class="hint">Compile turns .wav into compact .voice.gguf using CPU codec only. Restart engine to load new voices.</div>
+      </div>
+    </details>
+
+    <details>
+      <summary>Character Card &amp; Audio</summary>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+        <div class="row">
+          <label>Name <input id="charName" value="Haru"></label>
+          <label>Gender
+            <select id="gender">
+              <option value="">Unset</option>
+              <option value="female">female</option>
+              <option value="male">male</option>
+            </select>
+          </label>
+        </div>
+        <label>Persona <textarea id="persona">Natural, warm, concise conversational partner.</textarea></label>
+        <div class="row">
+          <label>Backchannel
+            <select id="backchannel">
+              <option value="">Default</option>
+              <option value="low">low</option>
+              <option value="mid">mid</option>
+              <option value="high">high</option>
+            </select>
+          </label>
+          <label>Temp <input id="temperature" type="number" step="0.05" min="0" max="2" value="0.7"></label>
+        </div>
+        <label class="check"><input type="checkbox" id="speakFirst"> Speak first on connect</label>
+        <label class="check"><input type="checkbox" id="chimesOn" checked> Connect / hang-up chimes</label>
+      </div>
+    </details>
+  </section>
+
+  <section class="card">
+    <div id="banner" class="banner"></div>
+    <div class="talk-top">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="speaker-pill you" id="youPill"><span class="dot" id="youDot"></span>You</span>
+        <span class="speaker-pill haru" id="haruPill"><span class="dot" id="haruDot"></span>Haru</span>
+        <span class="badge" id="timerBadge">00:00 / 03:00</span>
+      </div>
+      <div class="badges">
+        <span class="badge" id="stepBadge">Step: -- / 133 ms</span>
+        <span class="badge" id="frameBadge">Frames: 0</span>
+      </div>
+    </div>
+    <div class="hint">Use headphones — speakers without echo cancellation let Haru hear itself.</div>
+    <canvas id="meter" width="780" height="116"></canvas>
+    <div class="transcript" id="transcript">Start the engine, wait for Ready, pick a language and voice, then press Start Conversation.</div>
+    <div class="export-bar">
+      <label class="check"><input type="checkbox" id="recordSession" checked> Stereo session rec (L=You, R=Haru, max 10m)</label>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button id="exportMdBtn" class="sm" disabled>Export .md</button>
+        <button id="exportWavBtn" class="sm" disabled>Export Stereo .wav</button>
+        <button id="clearBtn" class="sm">Clear</button>
+      </div>
+    </div>
+    <div class="shortcuts">
+      <span><kbd>Space</kbd> Start / Hang Up</span>
+      <span><kbd>M</kbd> Mute Mic</span>
+      <span><kbd>Esc</kbd> Hang Up</span>
+    </div>
+  </section>
+</main>
+
+<section id="translateView" class="hidden" style="max-width:960px;width:100%;margin:0 auto;padding:16px 18px;">
+  <div class="card">
+    <div class="talk-top">
+      <h2 style="font-size:13px;color:var(--text);">Translate · Hy-MT2-1.8B (via LeafcutterLLM)</h2>
+      <span class="badge ok" id="trMeta">Ready · T4 Vulkan GPU (~22 tok/s)</span>
+    </div>
+    <div class="row3">
+      <label>Target Language
+        <select id="trLang">
+          <option value="Japanese">Japanese (日本語)</option>
+          <option value="English">English</option>
+          <option value="Chinese">Chinese (中文)</option>
+          <option value="Korean">Korean (한국어)</option>
+          <option value="Spanish">Spanish</option>
+          <option value="French">French</option>
+          <option value="German">German</option>
+          <option value="Portuguese">Portuguese</option>
+          <option value="Russian">Russian</option>
+        </select>
+      </label>
+      <label>Model Quant
+        <select id="trModel">
+          <option value="Hy-MT2-1.8B-Q4_K_M.gguf">Q4_K_M (1.05 GiB)</option>
+          <option value="Hy-MT2-1.8B-Q8_0.gguf">Q8_0 (1.78 GiB)</option>
+        </select>
+      </label>
+      <label>Leafcutter Tier
+        <select id="trTier">
+          <option value="T4">Tier 4 · Vulkan GPU (Mali-G720)</option>
+          <option value="T2">Tier 2 · Native Rust Stream</option>
+          <option value="T1">Tier 1 · CPU</option>
+        </select>
+      </label>
+    </div>
+    <label class="check">
+      <input type="checkbox" id="trAutoUnload" checked>
+      Single-active-model lock: auto-unload Haru engine before running translation
+    </label>
+    <div class="row">
+      <label>Source Text
+        <textarea id="trInput" style="min-height:150px;" placeholder="Enter text to translate...">Hello, my friend! Welcome to Kotoba Studio.</textarea>
+      </label>
+      <label>Translation
+        <textarea id="trOutput" style="min-height:150px;" readonly placeholder="Translation appears here..."></textarea>
+      </label>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <button id="trRunBtn" class="primary">Translate</button>
+      <button id="trSwapBtn" class="sm">Use Output as Input</button>
+      <button id="trCopyBtn" class="sm">Copy</button>
+      <button id="trFromHaruBtn" class="sm">Pull Last Haru Transcript</button>
+      <span class="hint" id="trStatus">Runs offline through LeafcutterLLM (T1 / T2 / T4).</span>
+    </div>
+  </div>
+</section>
+
+<section id="imageView" class="hidden" style="max-width:960px;width:100%;margin:0 auto;padding:16px 18px;">
+  <div class="card">
+    <div class="talk-top">
+      <h2 style="font-size:13px;color:var(--text);">Image Studio · Qwen-Image-2.1 Omni &amp; Ideogram-4.6-dev</h2>
+      <span class="badge warn">Backend Roadmap · Needs DiT + Companion VAE/Text Encoder</span>
+    </div>
+    <div class="hint">
+      Both GGUF Diffusion Transformer backbones are detected on disk (<code>qwen_image21</code> 297 tensors, <code>ideogram</code> 461 tensors),
+      using BF16/Q4_K/Q6_K weights. Before end-to-end generation can run, their companion 2D VAE decoder and text-conditioning encoder weights
+      must be placed alongside them and wired to a DiT sampler (Leafcutter T3/T4 DiT or <code>stable-diffusion.cpp</code>).
+    </div>
+    <div id="imageCompanions" class="hub-missing">Checking companion files…</div>
+  </div>
+</section>
+
+<section id="threeDView" class="hidden" style="max-width:960px;width:100%;margin:0 auto;padding:16px 18px;">
+  <div class="card">
+    <div class="talk-top">
+      <h2 style="font-size:13px;color:var(--text);">3D Studio · TRELLIS.2-4B (Image → 3D Mesh)</h2>
+      <span class="badge warn">Staged SafeTensors (~3.5 GiB/stage) · Companion Needed</span>
+    </div>
+    <div class="hint">
+      9 SafeTensors checkpoints (15.1 GiB total) are verified on disk. Staged execution (loading one 2.4 GiB FlowEuler DiT at a time and evicting before the next)
+      keeps peak RAM around ~3.5 GiB on this 14 GiB SBC. Missing companion weights flagged in <code>pipeline.json</code>:
+    </div>
+    <div id="trellisCompanions" class="hub-missing">Checking companion files…</div>
+  </div>
+</section>
+
+<div id="dropToast" class="drop-toast">Drop .wav/.voice.gguf to add Haru voice, or .txt/.md to translate</div>
+
+<section id="hubView" class="hub-grid hidden"></section>
+
+<div class="bottom-bar">
+  <div class="bottom-actions">
+    <button id="talkBtn" class="primary" disabled>Start Conversation</button>
+    <button id="muteBtn" disabled>Mute Mic</button>
+  </div>
+  <span class="hint" id="bottomStatus">Offline</span>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const STORE_KEY = 'haru_studio_prefs_v2';
+const CUSTOM_PRESETS_KEY = 'haru_studio_custom_presets_v1';
+const MAX_REC_SAMPLES = 24000 * 60 * 10;
+
+const BUILTIN_PRESETS = [
+  { id: 'en-tutor', label: 'EN Tutor', lang: 'en', name: 'Haru', gender: '', bc: 'mid', temp: 0.65, speakFirst: true,
+    persona: 'Patient, friendly English conversation tutor. Keep replies short and natural.' },
+  { id: 'ja-partner', label: 'JA Partner', lang: 'ja', name: 'ハル', gender: '', bc: 'high', temp: 0.7, speakFirst: true,
+    persona: '落ち着いた話し方で自然に相づちを打つ会話パートナー。返答は簡潔に。' },
+  { id: 'zh-practice', label: 'ZH Practice', lang: 'zh', name: '小春', gender: '', bc: 'mid', temp: 0.7, speakFirst: false,
+    persona: '自然友好的中文对话伙伴，语气温和，回答简短。' },
+  { id: 'concise', label: 'Concise', lang: 'en', name: 'Haru', gender: '', bc: 'low', temp: 0.5, speakFirst: false,
+    persona: 'Direct, brief, natural spoken responses.' },
+];
+
+let statusData = null;
+let ws = null;
+let audioCtx = null;
+let micStream = null;
+let processor = null;
+let rafId = null;
+let timerId = null;
+let playHead = 0;
+let frames = 0;
+let lastFrameAt = 0;
+let inCall = false;
+let micMuted = false;
+let wasReady = false;
+let micLevel = 0;
+let haruLevel = 0;
+let recYou = [];
+let recHaru = [];
+let recYouSamples = 0;
+let recHaruSamples = 0;
+let logEntries = [];
+let sessionStartMs = 0;
+let activePreset = '';
+let previewAudio = null;
+
+function showBanner(msg, kind = 'warn') {
+  const b = $('banner');
+  b.textContent = msg;
+  b.className = 'banner show' + (kind === 'err' ? ' err' : kind === 'ok' ? ' ok' : '');
+}
+function hideBanner() { $('banner').className = 'banner'; }
+
+function fmtMMSS(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+
+function updateKvWarn() {
+  const maxS = parseInt($('maxSeconds').value, 10) || 180;
+  $('kvWarn').className = maxS > 600 ? 'kv-warn show' : 'kv-warn';
+  const elapsed = inCall ? (Date.now() - sessionStartMs) / 1000 : 0;
+  $('timerBadge').textContent = `${fmtMMSS(elapsed)} / ${fmtMMSS(maxS)}`;
+  $('timerBadge').className = elapsed > maxS * 0.85 && inCall ? 'badge warn' : 'badge';
+}
+
+function loadCustomPresets() {
+  try { return JSON.parse(localStorage.getItem(CUSTOM_PRESETS_KEY) || '[]'); } catch { return []; }
+}
+function saveCustomPresets(list) {
+  try { localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(list)); } catch {}
+}
+
+function savePrefs() {
+  const prefs = {
+    device: $('device').value,
+    maxSeconds: $('maxSeconds').value,
+    language: $('language').value,
+    voice: $('voice').value,
+    charName: $('charName').value,
+    gender: $('gender').value,
+    persona: $('persona').value,
+    backchannel: $('backchannel').value,
+    temperature: $('temperature').value,
+    speakFirst: $('speakFirst').checked,
+    chimesOn: $('chimesOn').checked,
+    recordSession: $('recordSession').checked,
+    preset: activePreset,
+  };
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(prefs)); } catch {}
+}
+
+function loadPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+    if (p.device) $('device').value = p.device;
+    if (p.maxSeconds) $('maxSeconds').value = p.maxSeconds;
+    if (p.language) $('language').value = p.language;
+    if (p.charName !== undefined) $('charName').value = p.charName;
+    if (p.gender !== undefined) $('gender').value = p.gender;
+    if (p.persona !== undefined) $('persona').value = p.persona;
+    if (p.backchannel !== undefined) $('backchannel').value = p.backchannel;
+    if (p.temperature !== undefined) $('temperature').value = p.temperature;
+    if (p.speakFirst !== undefined) $('speakFirst').checked = !!p.speakFirst;
+    if (p.chimesOn !== undefined) $('chimesOn').checked = !!p.chimesOn;
+    if (p.recordSession !== undefined) $('recordSession').checked = !!p.recordSession;
+    if (p.preset) activePreset = p.preset;
+    return p.voice || '';
+  } catch { return ''; }
+}
+
+const initialVoice = loadPrefs();
+updateKvWarn();
+['device','maxSeconds','language','voice','charName','gender','persona','backchannel','temperature','speakFirst','chimesOn','recordSession']
+  .forEach(id => $(id).addEventListener('change', () => { savePrefs(); updateKvWarn(); }));
+
+function applyPreset(pr) {
+  activePreset = pr.id;
+  $('language').value = pr.lang;
+  if (pr.voice !== undefined) $('voice').value = pr.voice;
+  $('charName').value = pr.name;
+  $('gender').value = pr.gender;
+  $('backchannel').value = pr.bc;
+  $('persona').value = pr.persona;
+  $('temperature').value = pr.temp;
+  $('speakFirst').checked = !!pr.speakFirst;
+  savePrefs();
+  renderPresets();
+  showBanner(`Preset applied: ${pr.label}`, 'ok');
+}
+
+function renderPresets() {
+  const wrap = $('presets');
+  wrap.innerHTML = '';
+  const customs = loadCustomPresets();
+  for (const pr of [...BUILTIN_PRESETS, ...customs]) {
+    const holder = document.createElement('span');
+    holder.className = 'preset-wrap';
+    const b = document.createElement('button');
+    b.className = 'sm preset-btn' + (activePreset === pr.id ? ' active' : '');
+    b.textContent = pr.label;
+    b.onclick = () => applyPreset(pr);
+    holder.appendChild(b);
+    if (pr.custom) {
+      const del = document.createElement('button');
+      del.className = 'sm';
+      del.textContent = '×';
+      del.title = 'Delete custom preset';
+      del.onclick = () => {
+        saveCustomPresets(loadCustomPresets().filter(x => x.id !== pr.id));
+        if (activePreset === pr.id) activePreset = '';
+        renderPresets();
+      };
+      holder.appendChild(del);
+    }
+    wrap.appendChild(holder);
+  }
+}
+renderPresets();
+
+$('savePresetBtn').onclick = () => {
+  const label = $('customPresetName').value.trim();
+  if (!label) { showBanner('Enter a preset name first.', 'err'); return; }
+  const id = 'custom-' + label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const pr = {
+    id, label, custom: true,
+    lang: $('language').value,
+    voice: $('voice').value,
+    name: $('charName').value.trim(),
+    gender: $('gender').value,
+    bc: $('backchannel').value,
+    temp: parseFloat($('temperature').value) || 0.7,
+    speakFirst: $('speakFirst').checked,
+    persona: $('persona').value.trim(),
+  };
+  const next = loadCustomPresets().filter(x => x.id !== id);
+  next.push(pr);
+  saveCustomPresets(next);
+  activePreset = id;
+  $('customPresetName').value = '';
+  renderPresets();
+  showBanner(`Saved custom preset "${label}".`, 'ok');
+};
+
+$('drawerBtn').onclick = () => {
+  const compact = $('layout').classList.toggle('compact');
+  $('drawerBtn').textContent = compact ? 'Show Settings' : 'Hide Settings';
+};
+
+async function loadCatalog() {
+  const hub = $('hubView');
+  try {
+    const r = await fetch('/api/catalog');
+    const data = await r.json();
+    hub.innerHTML = '';
+    for (const m of (data.models || [])) {
+      const card = document.createElement('div');
+      card.className = 'hub-card';
+      const statusCls = m.status === 'ready' ? 'ok' : m.status === 'adapter_ready' ? 'warn' : '';
+      const statusLabel = m.status === 'ready' ? 'Live' : m.status === 'adapter_ready' ? 'Leafcutter Ready' : 'Needs Backend';
+      const fit = data.available_mb >= m.est_ram_mb;
+      const missingHtml = (m.missing_companions && m.missing_companions.length)
+        ? `<div class="hub-missing"><strong>Missing companions:</strong>${m.missing_companions.map(x => `<span>• ${x}</span>`).join('')}</div>`
+        : '';
+      card.innerHTML = `
+        <div class="hub-head">
+          <strong>${m.name}</strong>
+          <span class="badge ${statusCls}">${statusLabel}</span>
+        </div>
+        <div class="hub-meta">${m.modality.toUpperCase()} · ${m.format} · <code>${m.arch}</code></div>
+        <div class="hub-meta">Runtime: ${m.runtime}</div>
+        <div class="hub-meta">Est. peak RAM: ${(m.est_ram_mb / 1024).toFixed(1)} GiB (${fit ? 'fits now' : 'tight right now'}) · Disk: ${(m.total_mb / 1024).toFixed(1)} GiB</div>
+        <div class="hub-files">${m.files.map(f => `<span>${f.file} (${f.size_mb} MB)</span>`).join('')}</div>
+        ${missingHtml}
+        <div class="hint">${m.notes}</div>
+      `;
+      hub.appendChild(card);
+    }
+    const imgModels = (data.models || []).filter(m => m.modality === 'image');
+    $('imageCompanions').innerHTML = imgModels.map(m =>
+      `<div><strong>${m.name}:</strong> ${(m.missing_companions || []).join(' · ') || 'All files present'}</div>`
+    ).join('') || 'No image models found.';
+    const tr3d = (data.models || []).find(m => m.modality === '3d');
+    $('trellisCompanions').innerHTML = tr3d
+      ? (tr3d.missing_companions || []).map(x => `<span>• ${x}</span>`).join('')
+      : 'TRELLIS.2-4B directory not found.';
+  } catch {
+    hub.innerHTML = '<div class="hub-card">Failed to load model catalog.</div>';
+  }
+}
+
+function setTab(which) {
+  for (const [id, key] of [['tabDialogue','dialogue'],['tabTranslate','translate'],['tabImage','image'],['tab3d','3d'],['tabHub','hub']]) {
+    $(id).className = 'tab' + (which === key ? ' active' : '');
+  }
+  $('layout').classList.toggle('hidden', which !== 'dialogue');
+  $('translateView').classList.toggle('hidden', which !== 'translate');
+  $('imageView').classList.toggle('hidden', which !== 'image');
+  $('threeDView').classList.toggle('hidden', which !== '3d');
+  $('hubView').classList.toggle('hidden', which !== 'hub');
+  if (which === 'hub' || which === 'image' || which === '3d') loadCatalog();
+}
+$('tabDialogue').onclick = () => setTab('dialogue');
+$('tabTranslate').onclick = () => setTab('translate');
+$('tabImage').onclick = () => setTab('image');
+$('tab3d').onclick = () => setTab('3d');
+$('tabHub').onclick = () => setTab('hub');
+
+$('trFromHaruBtn').onclick = () => {
+  const txt = $('transcript').textContent.trim();
+  if (txt && !txt.startsWith('Start the engine,')) {
+    $('trInput').value = txt.replace(/\[(Connected|Ended:[^\]]*)\]/g, '').trim();
+    $('trStatus').textContent = 'Pulled live Haru transcript into Source Text.';
+  } else {
+    $('trStatus').textContent = 'No Haru conversation transcript yet.';
+  }
+};
+
+$('trSwapBtn').onclick = () => {
+  if ($('trOutput').value.trim()) $('trInput').value = $('trOutput').value.trim();
+};
+$('trCopyBtn').onclick = () => {
+  if ($('trOutput').value) navigator.clipboard.writeText($('trOutput').value).then(() => {
+    $('trStatus').textContent = 'Copied to clipboard.';
+  }).catch(() => {});
+};
+$('trRunBtn').onclick = async () => {
+  const btn = $('trRunBtn');
+  btn.disabled = true; btn.textContent = 'Translating…';
+  $('trStatus').textContent = 'Running Hy-MT2-1.8B via LeafcutterLLM…';
+  try {
+    const r = await fetch('/api/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: $('trInput').value,
+        target_lang: $('trLang').value,
+        model_file: $('trModel').value,
+        tier: $('trTier').value,
+        auto_unload: $('trAutoUnload').checked
+      })
+    });
+    const d = await r.json();
+    if (!r.ok) {
+      $('trStatus').textContent = d.error || 'Translation failed';
+      $('trMeta').className = 'badge err';
+      $('trMeta').textContent = 'Error';
+    } else {
+      $('trOutput').value = d.translation;
+      $('trMeta').className = 'badge ok';
+      $('trMeta').textContent = `${d.tier} · ${(d.elapsed_ms / 1000).toFixed(2)}s`;
+      $('trStatus').textContent = `Translated to ${d.target_lang} using ${d.model}.`;
+    }
+  } catch (e) {
+    $('trStatus').textContent = 'Request failed: ' + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Translate';
+  }
+};
+
+function playChime(type) {
+  if (!$('chimesOn').checked) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    const t = ctx.currentTime;
+    if (type === 'connect') {
+      osc.frequency.setValueAtTime(523.25, t);
+      osc.frequency.exponentialRampToValueAtTime(659.25, t + 0.12);
+    } else {
+      osc.frequency.setValueAtTime(493.88, t);
+      osc.frequency.exponentialRampToValueAtTime(349.23, t + 0.14);
+    }
+    g.gain.setValueAtTime(0.08, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(t); osc.stop(t + 0.2);
+    osc.onended = () => ctx.close().catch(() => {});
+  } catch {}
+}
+
+function drawIdleMeter() {
+  const c = $('meter'), g = c.getContext('2d');
+  g.fillStyle = '#10141a';
+  g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = '#2a313d';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.arc(c.width / 2, c.height / 2, 26, 0, Math.PI * 2);
+  g.stroke();
+}
+drawIdleMeter();
+
+function startMeterLoop() {
+  if (rafId) return;
+  const c = $('meter'), g = c.getContext('2d');
+  const tick = (ts) => {
+    if (!inCall || document.hidden) { rafId = null; drawIdleMeter(); return; }
+    haruLevel *= 0.88;
+    const effectiveMic = micMuted ? 0 : micLevel;
+    const youActive = effectiveMic > 0.035;
+    const haruActive = haruLevel > 0.03;
+    $('youPill').className = 'speaker-pill you' + (youActive ? ' active' : '');
+    $('youDot').className = 'dot' + (micMuted ? ' err' : youActive ? ' ok' : '');
+    $('haruPill').className = 'speaker-pill haru' + (haruActive ? ' active' : '');
+    $('haruDot').className = 'dot' + (haruActive ? ' ok' : '');
+
+    g.fillStyle = '#10141a';
+    g.fillRect(0, 0, c.width, c.height);
+
+    const cx = c.width / 2, cy = c.height / 2;
+    const breath = (!youActive && !haruActive) ? Math.sin((ts || 0) * 0.0028) * 3.5 : 0;
+    const rYou = 24 + breath * 0.5 + Math.min(26, effectiveMic * 120);
+    const rHaru = 31 + breath + Math.min(34, haruLevel * 140);
+
+    // Subtle idle breathing halo while connected
+    if (!youActive && !haruActive) {
+      g.strokeStyle = 'rgba(74, 222, 128, 0.25)';
+      g.lineWidth = 6;
+      g.beginPath();
+      g.arc(cx, cy, rHaru + 3, 0, Math.PI * 2);
+      g.stroke();
+    }
+
+    g.strokeStyle = haruActive ? '#c084fc' : '#3a2d4d';
+    g.lineWidth = haruActive ? 3.5 : 2;
+    g.beginPath();
+    g.arc(cx, cy, rHaru, 0, Math.PI * 2);
+    g.stroke();
+
+    g.strokeStyle = micMuted ? '#6b2b34' : youActive ? '#7aa2f7' : '#2a364a';
+    g.lineWidth = youActive ? 3 : 2;
+    g.beginPath();
+    g.arc(cx, cy, rYou, 0, Math.PI * 2);
+    g.stroke();
+
+    const barW = 180;
+    const leftW = Math.min(barW, effectiveMic * 420);
+    const rightW = Math.min(barW, haruLevel * 420);
+    g.fillStyle = '#1f2633';
+    g.fillRect(28, cy - 5, barW, 10);
+    g.fillRect(c.width - 28 - barW, cy - 5, barW, 10);
+    g.fillStyle = micMuted ? '#6b2b34' : '#7aa2f7';
+    g.fillRect(28 + (barW - leftW), cy - 5, leftW, 10);
+    g.fillStyle = '#c084fc';
+    g.fillRect(c.width - 28 - barW, cy - 5, rightW, 10);
+
+    rafId = requestAnimationFrame(tick);
+  };
+  rafId = requestAnimationFrame(tick);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && inCall) startMeterLoop(); });
+
+function encodeWav16(samples, sampleRate, channels = 1) {
+  const byteLen = samples.length * 2;
+  const buf = new ArrayBuffer(44 + byteLen);
+  const v = new DataView(buf);
+  const ws = (off, str) => { for (let i = 0; i < str.length; i++) v.setUint8(off + i, str.charCodeAt(i)); };
+  ws(0, 'RIFF');
+  v.setUint32(4, 36 + byteLen, true);
+  ws(8, 'WAVE');
+  ws(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, channels, true);
+  v.setUint32(24, sampleRate, true);
+  v.setUint32(28, sampleRate * channels * 2, true);
+  v.setUint16(32, channels * 2, true);
+  v.setUint16(34, 16, true);
+  ws(36, 'data');
+  v.setUint32(40, byteLen, true);
+  for (let i = 0; i < samples.length; i++) v.setInt16(44 + i * 2, samples[i], true);
+  return buf;
+}
+
+function mergeChunks(chunks, total) {
+  const out = new Int16Array(total);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.length; }
+  return out;
+}
+
+function updateExportButtons() {
+  $('exportMdBtn').disabled = logEntries.length === 0;
+  $('exportWavBtn').disabled = recYouSamples === 0 && recHaruSamples === 0;
+}
+
+async function pollStatus() {
+  try {
+    const r = await fetch('/api/status');
+    const s = await r.json();
+    statusData = s;
+
+    const msel = $('modelFile'), mcur = msel.value || s.default_model;
+    msel.innerHTML = '';
+    for (const m of (s.models || [])) {
+      const o = document.createElement('option');
+      o.value = m.file;
+      o.textContent = `${m.file} (${m.size_mb} MB)`;
+      msel.appendChild(o);
+    }
+    if ([...msel.options].some(o => o.value === mcur)) msel.value = mcur;
+
+    const availGb = (s.ram.available_mb / 1024).toFixed(1);
+    const totalGb = (s.ram.total_mb / 1024).toFixed(1);
+    const reqGb = (s.ram.min_avail_mb / 1024).toFixed(1);
+    $('ramText').textContent = `RAM: ${availGb} / ${totalGb} GiB free (need ≥${reqGb})`;
+    const pct = s.ram.total_mb ? Math.min(100, Math.round((s.ram.available_mb / s.ram.total_mb) * 100)) : 0;
+    const rf = $('ramFill');
+    rf.style.width = pct + '%';
+    rf.style.background = s.ram.safe_for_model ? '#4ade80' : '#f59e0b';
+
+    $('modelHint').textContent = s.models.length
+      ? `Active: ${s.active_model || msel.value} · Swap: ${s.ram.swap_total_mb} MB`
+      : 'No .gguf models found in model directory';
+
+    const badge = $('engineBadge'), dot = $('statusDot');
+    if (inCall) {
+      badge.textContent = micMuted ? 'In Call (Muted)' : 'In Call';
+      badge.className = 'badge ' + (micMuted ? 'warn' : 'ok');
+      dot.className = 'dot ' + (micMuted ? 'warn' : 'ok');
+      $('bottomStatus').textContent = micMuted ? 'Mic muted — Haru still listening' : 'Connected — listening & speaking';
+    } else if (s.running && s.ready) {
+      badge.textContent = `Ready (${s.device})`; badge.className = 'badge ok'; dot.className = 'dot ok';
+      $('bottomStatus').textContent = 'Engine ready';
+      if (!wasReady) showBanner('Haru engine is ready — click Start Conversation.', 'ok');
+    } else if (s.running) {
+      badge.textContent = 'Loading model…'; badge.className = 'badge warn'; dot.className = 'dot warn';
+      $('bottomStatus').textContent = 'Loading weights…';
+    } else {
+      badge.textContent = 'Offline'; badge.className = 'badge'; dot.className = s.ram.safe_for_model ? 'dot' : 'dot warn';
+      $('bottomStatus').textContent = 'Offline';
+    }
+    wasReady = s.running && s.ready;
+
+    $('startBtn').disabled = s.running || !s.models.length || !s.speech_bin_exists;
+    $('restartBtn').disabled = !s.running;
+    $('stopBtn').disabled = !s.running;
+    $('talkBtn').disabled = !(s.running && s.ready) && !inCall;
+    $('muteBtn').disabled = !inCall;
+
+    const sel = $('voice'), cur = sel.value || initialVoice;
+    const loaded = new Set(s.loaded_voices || []);
+    sel.innerHTML = '<option value="">Default (Haru)</option>';
+    for (const v of (s.available_voices || [])) {
+      const o = document.createElement('option');
+      o.value = v.name;
+      const tag = v.is_compiled ? 'compiled' : 'wav';
+      o.textContent = loaded.has(v.name) ? `${v.name} (${tag}, loaded)` : `${v.name} (${tag}, restart)`;
+      sel.appendChild(o);
+    }
+    if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+
+    const vl = $('voiceList');
+    vl.innerHTML = '';
+    for (const v of (s.available_voices || [])) {
+      const row = document.createElement('div');
+      row.className = 'voice-item';
+      const info = document.createElement('span');
+      info.textContent = `${v.name} · ${v.is_compiled ? '.voice.gguf' : '.wav'} (${(v.bytes / 1024).toFixed(0)} KB)`;
+      const acts = document.createElement('div');
+      acts.className = 'voice-actions';
+      if (v.has_wav) {
+        const pb = document.createElement('button');
+        pb.className = 'sm';
+        pb.textContent = '▶';
+        pb.title = 'Preview WAV recording';
+        pb.onclick = () => {
+          if (previewAudio) { previewAudio.pause(); previewAudio = null; }
+          previewAudio = new Audio('/api/voices/file?name=' + encodeURIComponent(v.name));
+          previewAudio.play().catch(e => showBanner('Preview failed: ' + e.message, 'err'));
+        };
+        acts.appendChild(pb);
+      }
+      if (!v.is_compiled) {
+        const cb = document.createElement('button');
+        cb.className = 'sm';
+        cb.textContent = 'Compile';
+        cb.onclick = async () => {
+          cb.disabled = true; cb.textContent = '…';
+          const cr = await fetch('/api/voices/compile', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: v.name, model_file: $('modelFile').value })
+          });
+          const cd = await cr.json();
+          if (!cr.ok) showBanner(cd.error || 'Compile failed', 'err');
+          else showBanner(`Compiled ${cd.file} (${(cd.bytes / 1024).toFixed(0)} KB). Restart engine to load.`, 'ok');
+          pollStatus();
+        };
+        acts.appendChild(cb);
+      }
+      const del = document.createElement('button');
+      del.className = 'sm';
+      del.textContent = 'Remove';
+      del.onclick = async () => {
+        await fetch('/api/voices?name=' + encodeURIComponent(v.name), { method: 'DELETE' });
+        pollStatus();
+      };
+      acts.appendChild(del);
+      row.appendChild(info);
+      row.appendChild(acts);
+      vl.appendChild(row);
+    }
+  } catch {
+    showBanner('Lost connection to Haru Studio server.', 'err');
+  }
+}
+pollStatus();
+setInterval(pollStatus, 2000);
+
+function startPayload() {
+  return {
+    device: $('device').value,
+    model_file: $('modelFile').value,
+    max_seconds: parseInt($('maxSeconds').value, 10) || 180,
+    force: $('forceStart').checked
+  };
+}
+
+$('startBtn').onclick = async () => {
+  hideBanner();
+  const res = await fetch('/api/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(startPayload()) });
+  const data = await res.json();
+  if (!res.ok) showBanner(data.error || 'Failed to start engine', 'err');
+  else showBanner('Loading model… Start Conversation enables automatically when HTTP /v1/models responds 200.');
+  pollStatus();
+};
+
+$('restartBtn').onclick = async () => {
+  hangUp();
+  const res = await fetch('/api/restart', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(startPayload()) });
+  const data = await res.json();
+  if (!res.ok) showBanner(data.error || 'Failed to restart engine', 'err');
+  else showBanner('Restarting engine with updated voices…');
+  wasReady = false;
+  pollStatus();
+};
+
+$('stopBtn').onclick = async () => {
+  hangUp();
+  await fetch('/api/stop', { method: 'POST' });
+  wasReady = false;
+  showBanner('Engine stopped cleanly.');
+  pollStatus();
+};
+
+$('uploadVoiceBtn').onclick = async () => {
+  const name = $('voiceName').value.trim();
+  const f = $('voiceFile').files[0];
+  if (!name || !f) { showBanner('Pick a voice name and a .wav or .voice.gguf file.', 'err'); return; }
+  const lower = f.name.toLowerCase();
+  if (!lower.endsWith('.wav') && !lower.endsWith('.voice.gguf')) {
+    showBanner('Voice file must end in .wav or .voice.gguf.', 'err'); return;
+  }
+  const ext = lower.endsWith('.voice.gguf') ? 'voice.gguf' : 'wav';
+  const r = await fetch(`/api/voices?name=${encodeURIComponent(name)}&ext=${encodeURIComponent(ext)}`, {
+    method: 'POST', body: await f.arrayBuffer()
+  });
+  const d = await r.json();
+  if (!r.ok) showBanner(d.error || 'Upload failed', 'err');
+  else {
+    showBanner(`Saved voice "${name}". Preview with ▶, Compile, or Restart to use it.`, 'ok');
+    $('voiceName').value = ''; $('voiceFile').value = '';
+    pollStatus();
+  }
+};
+
+$('recordVoiceBtn').onclick = async () => {
+  const name = $('voiceName').value.trim();
+  if (!name) { showBanner('Enter a voice name first (e.g. me).', 'err'); return; }
+  const btn = $('recordVoiceBtn');
+  btn.disabled = true;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: 24000 } });
+    const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+    const src = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(2048, 1, 1);
+    const mute = ctx.createGain(); mute.gain.value = 0;
+    const chunks = []; let total = 0;
+    proc.onaudioprocess = ev => {
+      const f = ev.inputBuffer.getChannelData(0);
+      const i16 = new Int16Array(f.length);
+      for (let i = 0; i < f.length; i++) {
+        const s = Math.max(-1, Math.min(1, f[i]));
+        i16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+      chunks.push(i16); total += i16.length;
+    };
+    src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+    let left = 5;
+    btn.textContent = `Recording ${left}s…`;
+    const timer = setInterval(() => { left--; if (left > 0) btn.textContent = `Recording ${left}s…`; }, 1000);
+    await new Promise(r => setTimeout(r, 5200));
+    clearInterval(timer);
+    proc.disconnect(); stream.getTracks().forEach(t => t.stop()); await ctx.close();
+    const merged = mergeChunks(chunks, total);
+    const wav = encodeWav16(merged, ctx.sampleRate || 24000, 1);
+    const r = await fetch(`/api/voices?name=${encodeURIComponent(name)}&ext=wav`, { method: 'POST', body: wav });
+    const d = await r.json();
+    if (!r.ok) showBanner(d.error || 'Failed to save recording', 'err');
+    else { showBanner(`Recorded "${name}" (5s). Click ▶ to preview, Compile for .voice.gguf, or Restart.`, 'ok'); $('voiceName').value = ''; pollStatus(); }
+  } catch (e) {
+    showBanner('Mic recording failed: ' + e.message, 'err');
+  } finally {
+    btn.disabled = false; btn.textContent = 'Record 5s';
+  }
+};
+
+function appendText(t, stamp = true) {
+  const tr = $('transcript');
+  if (tr.textContent.startsWith('Start the engine,')) tr.textContent = '';
+  tr.textContent += t;
+  tr.scrollTop = tr.scrollHeight;
+  if (stamp && t.trim()) {
+    const sec = ((Date.now() - sessionStartMs) / 1000).toFixed(1);
+    logEntries.push({ sec, text: t });
+    updateExportButtons();
+  }
+}
+
+$('clearBtn').onclick = () => {
+  $('transcript').textContent = '';
+  frames = 0; $('frameBadge').textContent = 'Frames: 0';
+  recYou = []; recHaru = []; recYouSamples = 0; recHaruSamples = 0; logEntries = [];
+  updateExportButtons();
+};
+
+$('exportMdBtn').onclick = () => {
+  const lines = ['# Haru Studio Session', '', `- Language: ${$('language').value}`, `- Voice: ${$('voice').value || 'default'}`, ''];
+  for (const e of logEntries) lines.push(`- **[${e.sec}s]** ${e.text.trim()}`);
+  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/markdown' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `haru-session-${Date.now()}.md`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+$('exportWavBtn').onclick = () => {
+  const left = mergeChunks(recYou, recYouSamples);
+  const right = mergeChunks(recHaru, recHaruSamples);
+  const len = Math.max(left.length, right.length);
+  const stereo = new Int16Array(len * 2);
+  for (let i = 0; i < len; i++) {
+    stereo[i * 2] = i < left.length ? left[i] : 0;
+    stereo[i * 2 + 1] = i < right.length ? right[i] : 0;
+  }
+  const wav = encodeWav16(stereo, 24000, 2);
+  const blob = new Blob([wav], { type: 'audio/wav' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `haru-stereo-${Date.now()}.wav`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+function toggleMute() {
+  if (!inCall) return;
+  micMuted = !micMuted;
+  $('muteBtn').textContent = micMuted ? 'Unmute Mic' : 'Mute Mic';
+  $('muteBtn').className = micMuted ? 'warnbtn' : '';
+  pollStatus();
+}
+$('muteBtn').onclick = toggleMute;
+
+function hangUp() {
+  if (inCall) playChime('hangup');
+  inCall = false;
+  micMuted = false;
+  micLevel = 0; haruLevel = 0;
+  if (timerId) { clearInterval(timerId); timerId = null; }
+  $('muteBtn').textContent = 'Mute Mic';
+  $('muteBtn').className = '';
+  $('muteBtn').disabled = true;
+  $('youPill').className = 'speaker-pill you';
+  $('youDot').className = 'dot';
+  $('haruPill').className = 'speaker-pill haru';
+  $('haruDot').className = 'dot';
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    try { ws.send(JSON.stringify({ type: 'hang_up' })); } catch {}
+    ws.close();
+  }
+  ws = null;
+  if (processor) { processor.disconnect(); processor = null; }
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+  $('talkBtn').textContent = 'Start Conversation';
+  $('talkBtn').className = 'primary';
+  updateKvWarn();
+  drawIdleMeter();
+}
+
+async function toggleTalk() {
+  if (inCall) { hangUp(); return; }
+  hideBanner();
+  if (!statusData || !statusData.ready) { showBanner('Wait until engine badge says Ready.', 'err'); return; }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, sampleRate: 24000, echoCancellation: false, noiseSuppression: false }
+    });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+    const src = audioCtx.createMediaStreamSource(micStream);
+    playHead = audioCtx.currentTime;
+
+    ws = new WebSocket(statusData.ws_url);
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => {
+      const start = {
+        type: 'start',
+        sample_rate: audioCtx.sampleRate,
+        language: $('language').value,
+        temperature: parseFloat($('temperature').value) || 0.7,
+        max_seconds: parseInt($('maxSeconds').value, 10) || 180,
+        speak_first: $('speakFirst').checked
+      };
+      if ($('voice').value) start.voice = $('voice').value;
+      if ($('language').value !== 'auto') {
+        if ($('charName').value.trim()) start.name = $('charName').value.trim();
+        if ($('persona').value.trim()) start.persona = $('persona').value.trim();
+        if ($('gender').value) start.gender = $('gender').value;
+        if ($('backchannel').value) start.backchannel = $('backchannel').value;
+      }
+      ws.send(JSON.stringify(start));
+      inCall = true;
+      micMuted = false;
+      frames = 0;
+      sessionStartMs = Date.now();
+      lastFrameAt = performance.now();
+      timerId = setInterval(updateKvWarn, 500);
+      playChime('connect');
+      $('talkBtn').textContent = 'Hang Up';
+      $('talkBtn').className = 'danger';
+      $('muteBtn').disabled = false;
+      startMeterLoop();
+
+      processor = audioCtx.createScriptProcessor(2048, 1, 1);
+      const mute = audioCtx.createGain(); mute.gain.value = 0;
+      src.connect(processor); processor.connect(mute); mute.connect(audioCtx.destination);
+      processor.onaudioprocess = ev => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        const f32 = ev.inputBuffer.getChannelData(0);
+        const i16 = new Int16Array(f32.length);
+        let sum = 0;
+        for (let i = 0; i < f32.length; i++) {
+          const s = micMuted ? 0 : Math.max(-1, Math.min(1, f32[i]));
+          sum += s * s;
+          i16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+        micLevel = Math.sqrt(sum / f32.length);
+        if ($('recordSession').checked && recYouSamples + i16.length <= MAX_REC_SAMPLES) {
+          recYou.push(new Int16Array(i16));
+          recYouSamples += i16.length;
+        }
+        ws.send(i16.buffer);
+      };
+    };
+    ws.onmessage = ev => {
+      if (typeof ev.data === 'string') {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'text' && msg.text) appendText(msg.text, true);
+        else if (msg.type === 'error') showBanner(msg.error?.message || 'Dialogue error', 'err');
+        else if (msg.type === 'started') appendText('\n[Connected]\n', false);
+        else if (msg.type === 'end') { appendText(`\n[Ended: ${msg.frames} frames]\n`, false); hangUp(); }
+      } else if (audioCtx) {
+        const now = performance.now();
+        const dt = Math.round(now - lastFrameAt);
+        lastFrameAt = now;
+        frames++;
+        $('frameBadge').textContent = `Frames: ${frames}`;
+        const sb = $('stepBadge');
+        sb.textContent = `Step: ${dt} / 133 ms`;
+        sb.className = 'badge ' + (dt <= 125 ? 'ok' : dt <= 160 ? 'warn' : 'err');
+
+        const i16 = new Int16Array(ev.data);
+        if ($('recordSession').checked && recHaruSamples + i16.length <= MAX_REC_SAMPLES) {
+          recHaru.push(new Int16Array(i16));
+          recHaruSamples += i16.length;
+          updateExportButtons();
+        }
+        const buf = audioCtx.createBuffer(1, i16.length, 24000);
+        const ch = buf.getChannelData(0);
+        let sum = 0;
+        for (let i = 0; i < i16.length; i++) { const v = i16[i] / 0x8000; ch[i] = v; sum += v * v; }
+        haruLevel = Math.max(haruLevel, Math.sqrt(sum / i16.length));
+        const node = audioCtx.createBufferSource();
+        node.buffer = buf;
+        node.connect(audioCtx.destination);
+        const t = Math.max(audioCtx.currentTime, playHead);
+        node.start(t);
+        playHead = t + buf.duration;
+      }
+    };
+    ws.onerror = () => showBanner('WebSocket error — engine may still be loading.', 'err');
+    ws.onclose = () => { if (inCall) hangUp(); };
+  } catch (e) {
+    showBanner('Could not open microphone: ' + e.message, 'err');
+    hangUp();
+  }
+}
+$('talkBtn').onclick = toggleTalk;
+
+document.addEventListener('dragover', e => { e.preventDefault(); $('dropToast').className = 'drop-toast show'; });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('dropToast').className = 'drop-toast'; });
+document.addEventListener('drop', async e => {
+  e.preventDefault();
+  $('dropToast').className = 'drop-toast';
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (!f) return;
+  const lower = f.name.toLowerCase();
+  if (lower.endsWith('.wav') || lower.endsWith('.voice.gguf')) {
+    setTab('dialogue');
+    const stem = f.name.replace(/\.(voice\.gguf|wav)$/i, '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'dropped';
+    const ext = lower.endsWith('.voice.gguf') ? 'voice.gguf' : 'wav';
+    const r = await fetch(`/api/voices?name=${encodeURIComponent(stem)}&ext=${encodeURIComponent(ext)}`, {
+      method: 'POST', body: await f.arrayBuffer()
+    });
+    if (r.ok) { showBanner(`Dropped voice "${stem}" saved. Compile or Restart to load.`, 'ok'); pollStatus(); }
+    else showBanner('Failed to upload dropped voice.', 'err');
+  } else if (lower.endsWith('.txt') || lower.endsWith('.md')) {
+    setTab('translate');
+    $('trInput').value = (await f.text()).slice(0, 2000);
+    $('trStatus').textContent = `Loaded ${f.name} for translation.`;
+  } else if (lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.webp')) {
+    setTab('3d');
+  }
+});
+
+document.addEventListener('keydown', e => {
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (e.code === 'Space' && !$('talkBtn').disabled) {
+    e.preventDefault();
+    toggleTalk();
+  } else if (e.key === 'm' || e.key === 'M') {
+    if (inCall) { e.preventDefault(); toggleMute(); }
+  } else if (e.key === 'Escape' && inCall) {
+    e.preventDefault();
+    hangUp();
+  }
+});
+</script>
+</body>
+</html>

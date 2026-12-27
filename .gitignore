@@ -1,0 +1,14 @@
+/target/
+/method-lfm/target/
+/method-whisper/target/
+/models/
+/voices/
+/speech.cpp/
+/vendor/
+/reference-handy/
+/.cargo/
+*.gguf
+*.wav
+*.voice.gguf
+*.log
+/haru_reply.wav
