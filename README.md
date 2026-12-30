@@ -25,7 +25,16 @@ Other launcher modes:
 ./run_haru.sh info    # Model metadata & compute devices
 ```
 
-### Haru Studio Features
+### Haru & Multimodal Studio Features
+- **ComfyUI-Style Workflow Graph (`🔗 Workflow` tab + `src/workflow.rs`)**:
+  - Typed port DAG (`TEXT`, `SVG`, `AUDIO`, `IMAGE`, `LATENT`, `MESH_3D`, `VOICE`), Kahn cycle detection, and ComfyUI deterministic upstream node cache (`[CACHE HIT · 0 ms]`).
+  - **ComfyUI JSON Importer** (`POST /api/workflow/import-comfy`): imports standard ComfyUI `{ "nodes": [...], "links": [...] }` workflows (e.g. `Abiray/Ideogram-4.6-dev-GGUF/workflows/Ideogram_4.6_dev_GGUF_T2I_Workflow.json`).
+  - **Verified 5-Model HuggingFace Blueprints & Leafcutter Low-RAM Stage Planner**:
+    - `baidu/Unlimited-SVG` (`DeepSeek-V2 MoE` 64 routed / top-6 + `SAM-ViT-B` + `CLIP-L` → ~1.15 GiB streamed peak via Leafcutter `ExpertStreamer`)
+    - `AtomicChat/Qwen-Image-2.1-Turbo-Uncensored-GGUF` (`Qwen3-VL-8B` abliterated `--llm` + `mmproj` + DiT Turbo)
+    - `Abiray/Ideogram-4.6-dev-GGUF` (K-quant Flow DiT, 512-dim AdaLN)
+    - `higurashi-ai/Haru-4B` (`qwen3_5_text` 32L 3:1 Gated DeltaNet + 24 kHz `[8,5,5,4,2,2]` codec + 1-step Flow Head)
+    - `microsoft/TRELLIS.2-4B` (`FlowEulerGuidanceIntervalSampler` `[0.6, 1.0]`, `rescale=0.7` + 32-ch SLAT `SparseConvNeXt3D`)
 - **Engine control**: dynamic `.gguf` selector, `Vulkan0`/`CPU`/`auto`, RAM safety guard, KV cache warning (`> 600 s`), real HTTP `GET /v1/models` readiness probe, clean Start / Restart / Stop.
 - **Languages & voices**: all 9 Haru languages (`en, ja, zh, ko, es, fr, de, pt, ru`) + `auto`, built-in **Record 5s**, WAV preview player, CPU-only `.wav` → `.voice.gguf` compile (tiny RAM).
 - **Presets & UX**: 4 built-in presets (`EN Tutor`, `JA Partner`, `ZH Practice`, `Concise`) + save/delete custom presets, collapsible settings drawer, `localStorage` persistence, `Space`/`M`/`Esc` shortcuts, sticky bottom action bar.

@@ -5,3 +5,4 @@ pub mod tts;
 pub mod ui;
 pub mod web;
 pub mod pipeline;
+pub mod workflow;

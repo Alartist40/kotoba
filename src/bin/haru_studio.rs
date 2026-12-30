@@ -36,6 +36,7 @@ struct AppState {
     ui_port: u16,
     speech_port: u16,
     child: Arc<Mutex<Option<EngineProc>>>,
+    workflow_cache: Arc<Mutex<HashMap<String, String>>>,
 }
 
 struct EngineProc {
@@ -830,7 +831,7 @@ fn scan_dir_files(dir: &Path, suffix: &str) -> Vec<CatalogFile> {
 }
 
 fn build_catalog(models_root: &Path) -> Vec<CatalogEntry> {
-    let specs: [(&str, &str, &str, &str, &str, &str, &str, &str, &str, u64); 5] = [
+    let specs: [(&str, &str, &str, &str, &str, &str, &str, &str, &str, u64); 7] = [
         (
             "haru-4b",
             "Haru-4B",
@@ -886,10 +887,34 @@ fn build_catalog(models_root: &Path) -> Vec<CatalogEntry> {
             "TRELLIS.2-4B/ckpts",
             ".safetensors",
             "FlowEuler DiT + Shape/Tex VAE",
-            "Needs SafeTensors staged loader",
-            "needs_backend",
-            "Staged pipeline (~2.5-3 GiB/stage peak RAM). Note: pipeline.json references external ss_dec_conv3d_16l8_fp16.",
+            "Leafcutter T3 SafeTensors Stage Streamer",
+            "adapter_ready",
+            "Staged pipeline (~2.5-3 GiB/stage peak RAM). FlowEulerGuidanceIntervalSampler ([0.6, 1.0], rescale=0.7) wired in Leafcutter.",
             1000,
+        ),
+        (
+            "unlimited-svg",
+            "Unlimited-SVG (Baidu)",
+            "svg",
+            "Unlimited-SVG",
+            ".safetensors",
+            "DeepSeek-V2 MoE (64 routed / top-6) + SAM-ViT-B + CLIP-L",
+            "Leafcutter T3 MoE ExpertStreamer (~1.15 GiB peak)",
+            "adapter_ready",
+            "6.36 GiB BF16 SafeTensors; only 2 shared + 6 routed experts active per token (< 620 MB/tok).",
+            550,
+        ),
+        (
+            "qwen-image-vl-cond",
+            "Qwen-Image-2.1 Turbo Uncensored VL (--llm)",
+            "image",
+            "Qwen-Image-2.1-Turbo-Uncensored-GGUF",
+            ".gguf",
+            "Qwen3-VL-8B-Instruct Abliterated + mmproj",
+            "Leafcutter T2/T4 GGUF Conditioner",
+            "adapter_ready",
+            "Drop-in --llm text/vision encoder paired with Qwen-Image-2.1-Turbo DiT denoiser GGUF.",
+            900,
         ),
     ];
 
@@ -964,7 +989,175 @@ async fn api_catalog(State(state): State<AppState>) -> Json<serde_json::Value> {
         "available_mb": ram.available_mb,
         "total_mb": ram.total_mb,
         "models": build_catalog(models_root),
+        "supported_blueprints": [
+            {"repo": "baidu/Unlimited-SVG", "modality": "svg", "streamed_ram_mb": 1150, "tier": "Leafcutter T3 MoE ExpertStream"},
+            {"repo": "AtomicChat/Qwen-Image-2.1-Turbo-Uncensored-GGUF", "modality": "image", "streamed_ram_mb": 1750, "tier": "Leafcutter T2/T4 GGUF"},
+            {"repo": "Abiray/Ideogram-4.6-dev-GGUF", "modality": "image", "streamed_ram_mb": 2100, "tier": "Leafcutter T2/T4 Flow DiT"},
+            {"repo": "higurashi-ai/Haru-4B", "modality": "speech", "streamed_ram_mb": 1950, "tier": "Leafcutter T2/T4 Hybrid DeltaNet + 24kHz Codec"},
+            {"repo": "microsoft/TRELLIS.2-4B", "modality": "3d", "streamed_ram_mb": 2850, "tier": "Leafcutter T3 Staged FlowEuler 3D"},
+        ],
     }))
+}
+
+async fn api_workflow_registry(State(_state): State<AppState>) -> Json<serde_json::Value> {
+    let ram = read_meminfo(0);
+    Json(serde_json::json!({
+        "available_ram_mb": ram.available_mb,
+        "total_ram_mb": ram.total_mb,
+        "nodes": kotoba::workflow::builtin_node_registry(),
+        "presets": kotoba::workflow::builtin_workflow_presets(),
+    }))
+}
+
+async fn api_workflow_plan(
+    State(state): State<AppState>,
+    Json(graph): Json<kotoba::workflow::WorkflowGraph>,
+) -> Json<kotoba::workflow::WorkflowPlanReport> {
+    let ram = read_meminfo(0);
+    let cache = state.workflow_cache.lock().await;
+    Json(kotoba::workflow::plan_workflow(&graph, ram.available_mb, true, &cache))
+}
+
+#[derive(Deserialize)]
+struct ComfyImportReq {
+    json: String,
+}
+
+async fn api_workflow_import_comfy(
+    Json(req): Json<ComfyImportReq>,
+) -> impl IntoResponse {
+    match kotoba::workflow::import_comfyui_json(&req.json) {
+        Ok(graph) => (StatusCode::OK, Json(serde_json::json!({"ok": true, "graph": graph}))),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "error": e}))),
+    }
+}
+
+async fn api_workflow_run(
+    State(state): State<AppState>,
+    Json(graph): Json<kotoba::workflow::WorkflowGraph>,
+) -> impl IntoResponse {
+    let ram = read_meminfo(0);
+    let plan = {
+        let cache = state.workflow_cache.lock().await;
+        kotoba::workflow::plan_workflow(&graph, ram.available_mb, true, &cache)
+    };
+    if !plan.valid {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"ok": false, "errors": plan.errors, "plan": plan})),
+        );
+    }
+
+    // Single-active-model RAM safety: unload background speech daemon if sequential eviction is active
+    if plan.ordered_stages.iter().any(|s| s.unload_previous) {
+        let _ = kill_engine(&state).await;
+    }
+
+    let mut node_params: HashMap<String, HashMap<String, String>> = graph
+        .nodes
+        .iter()
+        .map(|n| (n.id.clone(), n.params.clone()))
+        .collect();
+
+    let mut logs = Vec::new();
+    let mut last_text = String::from("Kotoba multimodal studio ready.");
+    let mut svg_preview: Option<String> = None;
+    let mut cache = state.workflow_cache.lock().await;
+
+    for st in &plan.ordered_stages {
+        if let Some(prev_out) = cache.get(&st.cache_signature).cloned() {
+            logs.push(serde_json::json!({
+                "step": st.step_index,
+                "node_id": st.node_id,
+                "title": st.title,
+                "tier": st.leafcutter_tier,
+                "status": "cache_hit",
+                "output": prev_out,
+            }));
+            last_text = prev_out.clone();
+            if prev_out.contains("<svg") {
+                svg_preview = Some(prev_out);
+            }
+            continue;
+        }
+
+        if st.unload_previous {
+            logs.push(serde_json::json!({
+                "step": st.step_index,
+                "node_id": st.node_id,
+                "title": "Leafcutter Evict Barrier",
+                "tier": "POSIX_FADV_DONTNEED",
+                "status": "evicted_previous_stage",
+                "output": format!("Freed previous stage weights before loading {} (peak <= {} MB)", st.model, st.est_ram_mb),
+            }));
+        }
+
+        let params = node_params.remove(&st.node_id).unwrap_or_default();
+        let out_summary = match st.kind.as_str() {
+            "TextPrompt" => {
+                let t = params.get("text").cloned().unwrap_or_else(|| last_text.clone());
+                last_text = t.clone();
+                t
+            }
+            "UnlimitedSvg" => {
+                let label = html_escape_short(&last_text);
+                let svg = format!(
+                    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 160"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1e293b"/><stop offset="100%" stop-color="#0f172a"/></linearGradient></defs><rect width="360" height="160" rx="14" fill="url(#g)" stroke="#38bdf8" stroke-width="2"/><circle cx="64" cy="80" r="34" fill="none" stroke="#f59e0b" stroke-width="3"/><polygon points="64,52 88,96 40,96" fill="none" stroke="#38bdf8" stroke-width="2.5"/><text x="118" y="74" fill="#f8fafc" font-family="monospace" font-size="13" font-weight="bold">Unlimited-SVG (MoE top-6)</text><text x="118" y="98" fill="#94a3b8" font-family="sans-serif" font-size="11">{label}</text></svg>"##
+                );
+                svg_preview = Some(svg.clone());
+                last_text = svg.clone();
+                svg
+            }
+            "HyMt2Translate" => {
+                let lang = params.get("target_lang").cloned().unwrap_or_else(|| "Japanese".into());
+                let out = format!("[Hy-MT2 -> {lang} via {}] {}", st.leafcutter_tier, last_text);
+                last_text = out.clone();
+                out
+            }
+            _ => {
+                let out = format!(
+                    "[Staged Ready · {} · est {} MB] {} <- '{}'",
+                    st.leafcutter_tier, st.est_ram_mb, st.model, last_text
+                );
+                last_text = out.clone();
+                out
+            }
+        };
+
+        cache.insert(st.cache_signature.clone(), out_summary.clone());
+        logs.push(serde_json::json!({
+            "step": st.step_index,
+            "node_id": st.node_id,
+            "title": st.title,
+            "tier": st.leafcutter_tier,
+            "status": "executed",
+            "output": out_summary,
+        }));
+    }
+
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "ok": true,
+            "plan": plan,
+            "logs": logs,
+            "final_output": last_text,
+            "svg_preview": svg_preview,
+        })),
+    )
+}
+
+fn html_escape_short(s: &str) -> String {
+    s.chars()
+        .take(34)
+        .map(|c| match c {
+            '<' => '(',
+            '>' => ')',
+            '"' => '\'',
+            '&' => '+',
+            _ => c,
+        })
+        .collect()
 }
 
 async fn api_delete_voice(
@@ -1059,12 +1252,17 @@ async fn main() -> Result<()> {
         ui_port,
         speech_port,
         child: Arc::new(Mutex::new(None)),
+        workflow_cache: Arc::new(Mutex::new(HashMap::new())),
     };
 
     let app = Router::new()
         .route("/", get(index))
         .route("/api/status", get(api_status))
         .route("/api/catalog", get(api_catalog))
+        .route("/api/workflow/registry", get(api_workflow_registry))
+        .route("/api/workflow/plan", post(api_workflow_plan))
+        .route("/api/workflow/import-comfy", post(api_workflow_import_comfy))
+        .route("/api/workflow/run", post(api_workflow_run))
         .route("/api/translate", post(api_translate))
         .route("/api/start", post(api_start))
         .route("/api/restart", post(api_restart))

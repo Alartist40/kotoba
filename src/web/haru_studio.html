@@ -253,6 +253,7 @@
       <button class="tab" id="tabTranslate">🌐 Translate</button>
       <button class="tab" id="tabImage">🎨 Image</button>
       <button class="tab" id="tab3d">🧊 3D</button>
+      <button class="tab" id="tabWorkflow">🔗 Workflow</button>
       <button class="tab" id="tabHub">📦 Models</button>
     </div>
   </div>
@@ -485,6 +486,36 @@
       keeps peak RAM around ~3.5 GiB on this 14 GiB SBC. Missing companion weights flagged in <code>pipeline.json</code>:
     </div>
     <div id="trellisCompanions" class="hub-missing">Checking companion files…</div>
+  </div>
+</section>
+
+<section id="workflowView" class="hidden" style="max-width:1120px;width:100%;margin:0 auto;padding:16px 18px;">
+  <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+    <div class="talk-top">
+      <h2 style="font-size:13px;color:var(--text);">ComfyUI-Style Multimodal Workflow Graph · Powered by LeafcutterLLM T1–T4</h2>
+      <span class="badge ok" id="wfRamBadge">Low-RAM Stage Streamer Ready</span>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <select id="wfPresetSel" style="min-width:260px;"></select>
+      <button id="wfLoadPresetBtn" class="sm">Load Preset</button>
+      <select id="wfAddNodeSel" style="min-width:200px;"></select>
+      <button id="wfAddNodeBtn" class="sm">+ Add Node</button>
+      <button id="wfImportComfyBtn" class="sm">Import ComfyUI JSON</button>
+      <button id="wfPlanBtn" class="sm">Plan RAM &amp; Tiers</button>
+      <button id="wfRunBtn" class="primary">▶ Queue Prompt (Execute DAG)</button>
+    </div>
+    <div id="wfCanvas" style="display:flex;gap:12px;overflow-x:auto;padding:14px;background:var(--panel2);border:1px solid var(--border);border-radius:10px;min-height:170px;align-items:stretch;"></div>
+    <div class="row" style="align-items:start;">
+      <div style="background:var(--panel2);border-radius:8px;padding:10px;">
+        <div style="font-size:12px;font-weight:700;margin-bottom:6px;color:var(--accent);">Leafcutter Sequential Stage Plan &amp; Cache</div>
+        <div id="wfPlanOut" class="hint" style="white-space:pre-wrap;font-family:monospace;font-size:11px;">Loading workflow registry…</div>
+      </div>
+      <div style="background:var(--panel2);border-radius:8px;padding:10px;">
+        <div style="font-size:12px;font-weight:700;margin-bottom:6px;color:var(--accent);">Execution Log &amp; Vector / Media Preview</div>
+        <div id="wfSvgPreview" style="margin-bottom:8px;"></div>
+        <div id="wfRunOut" class="hint" style="white-space:pre-wrap;font-family:monospace;font-size:11px;">Click "▶ Queue Prompt" to execute stages sequentially within host RAM.</div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -727,21 +758,181 @@ async function loadCatalog() {
 }
 
 function setTab(which) {
-  for (const [id, key] of [['tabDialogue','dialogue'],['tabTranslate','translate'],['tabImage','image'],['tab3d','3d'],['tabHub','hub']]) {
+  for (const [id, key] of [['tabDialogue','dialogue'],['tabTranslate','translate'],['tabImage','image'],['tab3d','3d'],['tabWorkflow','workflow'],['tabHub','hub']]) {
     $(id).className = 'tab' + (which === key ? ' active' : '');
   }
   $('layout').classList.toggle('hidden', which !== 'dialogue');
   $('translateView').classList.toggle('hidden', which !== 'translate');
   $('imageView').classList.toggle('hidden', which !== 'image');
   $('threeDView').classList.toggle('hidden', which !== '3d');
+  $('workflowView').classList.toggle('hidden', which !== 'workflow');
   $('hubView').classList.toggle('hidden', which !== 'hub');
   if (which === 'hub' || which === 'image' || which === '3d') loadCatalog();
+  if (which === 'workflow') initWorkflowStudio();
 }
 $('tabDialogue').onclick = () => setTab('dialogue');
 $('tabTranslate').onclick = () => setTab('translate');
 $('tabImage').onclick = () => setTab('image');
 $('tab3d').onclick = () => setTab('3d');
+$('tabWorkflow').onclick = () => setTab('workflow');
 $('tabHub').onclick = () => setTab('hub');
+
+let wfRegistry = null;
+let wfCurrentGraph = null;
+
+async function initWorkflowStudio() {
+  if (!wfRegistry) {
+    try {
+      const r = await fetch('/api/workflow/registry');
+      wfRegistry = await r.json();
+      $('wfPresetSel').innerHTML = (wfRegistry.presets || []).map((p, i) => `<option value="${i}">${p.name}</option>`).join('');
+      $('wfAddNodeSel').innerHTML = (wfRegistry.nodes || []).map(n => `<option value="${n.kind}">${n.category}: ${n.title}</option>`).join('');
+      wfCurrentGraph = JSON.parse(JSON.stringify(wfRegistry.presets[0]));
+    } catch (e) {
+      $('wfPlanOut').textContent = 'Failed to load workflow registry: ' + e;
+      return;
+    }
+  }
+  renderWorkflowCanvas();
+  await planCurrentWorkflow();
+}
+
+function renderWorkflowCanvas() {
+  const c = $('wfCanvas');
+  if (!wfCurrentGraph) return;
+  const specMap = Object.fromEntries((wfRegistry.nodes || []).map(n => [n.kind, n]));
+  c.innerHTML = '';
+  wfCurrentGraph.nodes.forEach((node, idx) => {
+    const sp = specMap[node.kind] || { title: node.kind, inputs: [], outputs: [], streamed_ram_mb: 0 };
+    const card = document.createElement('div');
+    card.style.cssText = 'min-width:210px;background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;';
+    const inPorts = (sp.inputs || []).map(p => `<span class="badge">⇥ ${p.name} (${p.port_type})</span>`).join(' ');
+    const outPorts = (sp.outputs || []).map(p => `<span class="badge ok">${p.name} (${p.port_type}) ↦</span>`).join(' ');
+    const paramInputs = Object.entries(node.params || {}).map(([k, v]) =>
+      `<label style="font-size:10px;color:var(--muted);">${k}<input data-nid="${node.id}" data-pk="${k}" value="${String(v).replace(/"/g, '&quot;')}" style="width:100%;font-size:11px;margin-top:2px;"></label>`
+    ).join('');
+    card.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:12px;">#${idx + 1} ${sp.title}</strong>
+        <button data-del="${node.id}" class="sm" style="padding:1px 6px;">×</button>
+      </div>
+      <div style="font-size:10px;color:var(--muted);">Stream RAM: ~${sp.streamed_ram_mb} MB</div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;">${inPorts} ${outPorts}</div>
+      ${paramInputs}
+    `;
+    c.appendChild(card);
+  });
+  c.querySelectorAll('input[data-nid]').forEach(inp => {
+    inp.onchange = () => {
+      const n = wfCurrentGraph.nodes.find(x => x.id === inp.dataset.nid);
+      if (n) { n.params[inp.dataset.pk] = inp.value; planCurrentWorkflow(); }
+    };
+  });
+  c.querySelectorAll('button[data-del]').forEach(btn => {
+    btn.onclick = () => {
+      const id = btn.dataset.del;
+      wfCurrentGraph.nodes = wfCurrentGraph.nodes.filter(n => n.id !== id);
+      wfCurrentGraph.edges = wfCurrentGraph.edges.filter(e => e.from_node !== id && e.to_node !== id);
+      renderWorkflowCanvas();
+      planCurrentWorkflow();
+    };
+  });
+}
+
+async function planCurrentWorkflow() {
+  if (!wfCurrentGraph) return;
+  const r = await fetch('/api/workflow/plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(wfCurrentGraph),
+  });
+  const plan = await r.json();
+  if (!plan.valid) {
+    $('wfRamBadge').className = 'badge err';
+    $('wfRamBadge').textContent = 'Invalid Graph';
+    $('wfPlanOut').textContent = 'Errors:\n• ' + (plan.errors || []).join('\n• ');
+    return;
+  }
+  $('wfRamBadge').className = 'badge ' + (plan.fits_with_leafcutter_streaming ? 'ok' : 'warn');
+  $('wfRamBadge').textContent = `Unstreamed ${(plan.unstreamed_total_ram_mb/1024).toFixed(1)} GiB → Leafcutter Peak ${(plan.peak_ram_mb/1024).toFixed(2)} GiB`;
+  $('wfPlanOut').textContent = plan.ordered_stages.map(s =>
+    `${s.step_index}. [${s.node_id}] ${s.title}\n   Tier: ${s.leafcutter_tier} · Peak: ${s.est_ram_mb} MB${s.unload_previous ? ' · [EVICT PREV]' : ''}${s.cached_hit ? ' · [CACHE HIT]' : ''}`
+  ).join('\n');
+}
+
+$('wfLoadPresetBtn').onclick = () => {
+  const idx = Number($('wfPresetSel').value || 0);
+  wfCurrentGraph = JSON.parse(JSON.stringify(wfRegistry.presets[idx]));
+  renderWorkflowCanvas();
+  planCurrentWorkflow();
+};
+
+$('wfAddNodeBtn').onclick = () => {
+  if (!wfCurrentGraph || !wfRegistry) return;
+  const kind = $('wfAddNodeSel').value;
+  const sp = wfRegistry.nodes.find(n => n.kind === kind);
+  const id = 'n' + (Date.now() % 10000);
+  const prev = wfCurrentGraph.nodes[wfCurrentGraph.nodes.length - 1];
+  wfCurrentGraph.nodes.push({ id, kind, x: 100, y: 100, params: kind === 'TextPrompt' ? { text: 'New prompt' } : {} });
+  if (prev && sp && sp.inputs.length > 0) {
+    const prevSp = wfRegistry.nodes.find(n => n.kind === prev.kind);
+    if (prevSp && prevSp.outputs.length > 0) {
+      wfCurrentGraph.edges.push({
+        from_node: prev.id,
+        from_port: prevSp.outputs[0].name,
+        to_node: id,
+        to_port: sp.inputs[0].name,
+      });
+    }
+  }
+  renderWorkflowCanvas();
+  planCurrentWorkflow();
+};
+
+$('wfImportComfyBtn').onclick = async () => {
+  const raw = prompt('Paste ComfyUI Workflow JSON (e.g. Ideogram_4.6_dev_GGUF_T2I_Workflow.json):');
+  if (!raw) return;
+  const r = await fetch('/api/workflow/import-comfy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ json: raw }),
+  });
+  const d = await r.json();
+  if (d.ok) {
+    wfCurrentGraph = d.graph;
+    renderWorkflowCanvas();
+    planCurrentWorkflow();
+  } else {
+    alert('Import error: ' + d.error);
+  }
+};
+
+$('wfPlanBtn').onclick = () => planCurrentWorkflow();
+
+$('wfRunBtn').onclick = async () => {
+  if (!wfCurrentGraph) return;
+  $('wfRunBtn').disabled = true;
+  $('wfRunOut').textContent = 'Executing DAG via Leafcutter sequential stage streamer…';
+  try {
+    const r = await fetch('/api/workflow/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(wfCurrentGraph),
+    });
+    const d = await r.json();
+    if (!d.ok) {
+      $('wfRunOut').textContent = 'Execution blocked:\n' + (d.errors || []).join('\n');
+    } else {
+      $('wfSvgPreview').innerHTML = d.svg_preview || '';
+      $('wfRunOut').textContent = (d.logs || []).map(l =>
+        `[Step ${l.step} · ${l.status.toUpperCase()}] ${l.title} (${l.tier})\n  → ${String(l.output).slice(0, 140)}`
+      ).join('\n\n');
+      await planCurrentWorkflow();
+    }
+  } finally {
+    $('wfRunBtn').disabled = false;
+  }
+};
 
 $('trFromHaruBtn').onclick = () => {
   const txt = $('transcript').textContent.trim();
