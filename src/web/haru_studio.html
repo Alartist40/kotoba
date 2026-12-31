@@ -401,6 +401,16 @@
       <span><kbd>M</kbd> Mute Mic</span>
       <span><kbd>Esc</kbd> Hang Up</span>
     </div>
+    <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:6px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:12px;font-weight:700;color:var(--haru);">Native Leafcutter Haru-4B Text Turn (No speech.cpp required)</span>
+        <span class="badge ok" id="haruNativeMeta">Hybrid DeltaNet 32L</span>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <input id="haruTextPrompt" placeholder="Chat with Haru-4B-Q8_0.gguf directly via Leafcutter T2…" value="Hi Haru! Introduce yourself in one short sentence." style="flex:1;">
+        <button id="haruTextBtn" class="sm primary">Ask Haru-4B</button>
+      </div>
+    </div>
   </section>
 </main>
 
@@ -426,15 +436,19 @@
       </label>
       <label>Model Quant
         <select id="trModel">
-          <option value="Hy-MT2-1.8B-Q4_K_M.gguf">Q4_K_M (1.05 GiB)</option>
-          <option value="Hy-MT2-1.8B-Q8_0.gguf">Q8_0 (1.78 GiB)</option>
+          <option value="Hy-MT2-1.8B-Q4_K_M.gguf">Hy-MT2-1.8B Q4_K_M (1.05 GiB)</option>
+          <option value="Hy-MT2-1.8B-Q8_0.gguf">Hy-MT2-1.8B Q8_0 (1.78 GiB)</option>
+          <option value="Qwen-Image-2.1-Turbo-Uncensored-AD-Q4_K.gguf">Qwen3-VL-8B Turbo Uncensored AD-Q4_K (4.92 GiB)</option>
+          <option value="Haru-4B-Q8_0.gguf">Haru-4B Multilingual Q8_0 (6.17 GiB)</option>
+          <option value="qwen2.5-0.5b-instruct-q4_k_m.gguf">Qwen2.5-0.5B Instruct Q4_K_M (469 MB)</option>
+          <option value="Ecliptic-2B-Q4_K_M.gguf">Ecliptic-2B Q4_K_M (1.5 GiB)</option>
         </select>
       </label>
       <label>Leafcutter Tier
         <select id="trTier">
-          <option value="T4">Tier 4 · Vulkan GPU (Mali-G720)</option>
-          <option value="T2">Tier 2 · Native Rust Stream</option>
-          <option value="T1">Tier 1 · CPU</option>
+          <option value="T2" selected>Tier 2 · In-Process Native Rust Stream</option>
+          <option value="T4">Tier 4 · Vulkan GPU (llama-completion)</option>
+          <option value="T1">Tier 1 · CPU (llama-completion)</option>
         </select>
       </label>
     </div>
@@ -460,32 +474,81 @@
   </div>
 </section>
 
-<section id="imageView" class="hidden" style="max-width:960px;width:100%;margin:0 auto;padding:16px 18px;">
+<section id="imageView" class="hidden" style="max-width:980px;width:100%;margin:0 auto;padding:16px 18px;">
   <div class="card">
     <div class="talk-top">
-      <h2 style="font-size:13px;color:var(--text);">Image Studio · Qwen-Image-2.1 Omni &amp; Ideogram-4.6-dev</h2>
-      <span class="badge warn">Backend Roadmap · Needs DiT + Companion VAE/Text Encoder</span>
+      <h2 style="font-size:13px;color:var(--text);">Image Studio · Qwen-Image-2.1 Omni &amp; Ideogram-4.6 Flow DiT (In-Process Leafcutter T2)</h2>
+      <span class="badge ok" id="imgBadge">Leafcutter Native DiT Streamer Ready</span>
     </div>
-    <div class="hint">
-      Both GGUF Diffusion Transformer backbones are detected on disk (<code>qwen_image21</code> 297 tensors, <code>ideogram</code> 461 tensors),
-      using BF16/Q4_K/Q6_K weights. Before end-to-end generation can run, their companion 2D VAE decoder and text-conditioning encoder weights
-      must be placed alongside them and wired to a DiT sampler (Leafcutter T3/T4 DiT or <code>stable-diffusion.cpp</code>).
+    <div class="row3">
+      <label>DiT Backbone GGUF
+        <select id="imgModel">
+          <option value="qwen-image-2.1-step90000-Q4_K_M.gguf">Qwen-Image-2.1 Omni Q4_K_M (4.17 GiB · 32L)</option>
+          <option value="qwen-image-2.1-step90000-Q8_0.gguf">Qwen-Image-2.1 Omni Q8_0 (7.16 GiB · 32L)</option>
+          <option value="Ideogram-4.6-dev-Q4_K_M.gguf">Ideogram-4.6-dev Flow DiT Q4_K_M (5.76 GiB · 34L)</option>
+        </select>
+      </label>
+      <label>FlowEuler Steps
+        <input id="imgSteps" type="number" min="1" max="8" value="2">
+      </label>
+      <label>Patch Grid Resolution
+        <select id="imgGrid">
+          <option value="6">6×6 Fast Latent Preview (256px PNG)</option>
+          <option value="8" selected>8×8 Balanced Latent Preview (256px PNG)</option>
+          <option value="12">12×12 Detailed Latent Preview (256px PNG)</option>
+        </select>
+      </label>
     </div>
-    <div id="imageCompanions" class="hub-missing">Checking companion files…</div>
+    <label class="check">
+      <input type="checkbox" id="imgUseVl">
+      Stage 1 Conditioner: expand prompt via <code>Qwen-Image-2.1-Turbo-Uncensored-AD-Q4_K.gguf</code> (Qwen3-VL-8B) &amp; auto-evict before DiT
+    </label>
+    <label>Visual Prompt
+      <textarea id="imgPrompt" placeholder="Describe your image…">A futuristic brass astrolabe glowing with cyan light on dark volcanic stone</textarea>
+    </label>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <button id="imgRunBtn" class="primary">🎨 Generate via Leafcutter DiT</button>
+      <a id="imgDownloadLink" class="hidden" download style="color:var(--accent);font-size:12px;font-weight:600;">⬇ Download PNG</a>
+      <span class="hint" id="imgStatus">Streams GGUF DiT blocks via mmap + per-block page eviction.</span>
+    </div>
+    <div style="display:grid;grid-template-columns:280px 1fr;gap:14px;align-items:start;">
+      <div id="imgPreviewWrap" style="width:264px;height:264px;background:var(--panel2);border:1px solid var(--border);border-radius:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;">
+        <span class="hint">256×256 PNG output</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div id="imgReport" class="hub-files" style="font-family:monospace;">Ready to stream real GGUF DiT blocks.</div>
+        <div id="imageCompanions" class="hub-missing">Checking companion files…</div>
+      </div>
+    </div>
   </div>
 </section>
 
-<section id="threeDView" class="hidden" style="max-width:960px;width:100%;margin:0 auto;padding:16px 18px;">
+<section id="threeDView" class="hidden" style="max-width:980px;width:100%;margin:0 auto;padding:16px 18px;">
   <div class="card">
     <div class="talk-top">
-      <h2 style="font-size:13px;color:var(--text);">3D Studio · TRELLIS.2-4B (Image → 3D Mesh)</h2>
-      <span class="badge warn">Staged SafeTensors (~3.5 GiB/stage) · Companion Needed</span>
+      <h2 style="font-size:13px;color:var(--text);">3D Studio · TRELLIS.2-4B (3-Stage SafeTensors Stream → Binary .glb Mesh)</h2>
+      <span class="badge ok" id="meshBadge">Leafcutter T3 SafeTensors Streamer Ready</span>
     </div>
-    <div class="hint">
-      9 SafeTensors checkpoints (15.1 GiB total) are verified on disk. Staged execution (loading one 2.4 GiB FlowEuler DiT at a time and evicting before the next)
-      keeps peak RAM around ~3.5 GiB on this 14 GiB SBC. Missing companion weights flagged in <code>pipeline.json</code>:
+    <div class="row">
+      <label>3D Object / Prompt Conditioning
+        <input id="meshPrompt" value="Futuristic brass astrolabe sculpture on pedestal">
+      </label>
+      <label>FlowEuler Guidance-Interval Steps ([0.6, 1.0], rescale=0.7)
+        <input id="meshSteps" type="number" min="1" max="12" value="2">
+      </label>
     </div>
-    <div id="trellisCompanions" class="hub-missing">Checking companion files…</div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <button id="meshRunBtn" class="primary">🧊 Synthesize 3D .glb Mesh (3 Stages)</button>
+      <a id="meshDownloadLink" class="hidden" download style="color:var(--green);font-size:12px;font-weight:700;">⬇ Download Binary .glb</a>
+      <span class="hint" id="meshStatus">Streams Stage 1 (Structure) → evicts → Stage 2 (Shape SLAT) → evicts → Stage 3 (Texture SLAT).</span>
+    </div>
+    <div style="display:grid;grid-template-columns:300px 1fr;gap:14px;align-items:start;">
+      <canvas id="meshCanvas" width="300" height="240" style="height:240px;"></canvas>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div id="meshReport" class="hub-files" style="font-family:monospace;">9 SafeTensors checkpoints ready for sequential execution.</div>
+        <div id="trellisCompanions" class="hub-missing">Checking companion files…</div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -744,6 +807,11 @@ async function loadCatalog() {
       `;
       hub.appendChild(card);
     }
+    if (Array.isArray(data.text_ggufs) && data.text_ggufs.length > 0) {
+      const sel = $('trModel'), cur = sel.value;
+      sel.innerHTML = data.text_ggufs.filter(f => !f.toLowerCase().includes('ideogram') && !f.toLowerCase().includes('step90000')).map(f => `<option value="${f}">${f}</option>`).join('');
+      if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+    }
     const imgModels = (data.models || []).filter(m => m.modality === 'image');
     $('imageCompanions').innerHTML = imgModels.map(m =>
       `<div><strong>${m.name}:</strong> ${(m.missing_companions || []).join(' · ') || 'All files present'}</div>`
@@ -923,9 +991,16 @@ $('wfRunBtn').onclick = async () => {
     if (!d.ok) {
       $('wfRunOut').textContent = 'Execution blocked:\n' + (d.errors || []).join('\n');
     } else {
-      $('wfSvgPreview').innerHTML = d.svg_preview || '';
+      let mediaHtml = d.svg_preview || '';
+      if (d.image_url) {
+        mediaHtml += `<div style="margin-top:6px;"><img src="${d.image_url}" style="max-width:220px;border-radius:8px;border:1px solid var(--accent);"></div>`;
+      }
+      if (d.glb_url) {
+        mediaHtml += `<div style="margin-top:6px;"><a href="${d.glb_url}" download style="color:var(--green);font-weight:700;">⬇ Download Generated 3D Mesh (.glb)</a></div>`;
+      }
+      $('wfSvgPreview').innerHTML = mediaHtml;
       $('wfRunOut').textContent = (d.logs || []).map(l =>
-        `[Step ${l.step} · ${l.status.toUpperCase()}] ${l.title} (${l.tier})\n  → ${String(l.output).slice(0, 140)}`
+        `[Step ${l.step} · ${l.status.toUpperCase()}] ${l.title} (${l.tier})\n  → ${String(l.output).slice(0, 180)}`
       ).join('\n\n');
       await planCurrentWorkflow();
     }
@@ -983,6 +1058,173 @@ $('trRunBtn').onclick = async () => {
     $('trStatus').textContent = 'Request failed: ' + e.message;
   } finally {
     btn.disabled = false; btn.textContent = 'Translate';
+  }
+};
+
+$('haruTextBtn').onclick = async () => {
+  const btn = $('haruTextBtn');
+  const prompt = $('haruTextPrompt').value.trim();
+  if (!prompt) return;
+  btn.disabled = true; btn.textContent = 'Running…';
+  $('haruNativeMeta').textContent = 'Streaming 32 DeltaNet layers…';
+  try {
+    const r = await fetch('/api/haru/text', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, max_tokens: 28 })
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      showBanner(d.error || 'Haru native turn failed', 'err');
+      $('haruNativeMeta').textContent = 'Error';
+    } else {
+      appendText(`\nYou: ${prompt}\nHaru: ${d.reply}\n`, true);
+      $('haruNativeMeta').textContent = `OK · ${(d.elapsed_ms / 1000).toFixed(2)}s`;
+    }
+  } catch (e) {
+    showBanner('Haru text error: ' + e.message, 'err');
+  } finally {
+    btn.disabled = false; btn.textContent = 'Ask Haru-4B';
+  }
+};
+
+$('imgRunBtn').onclick = async () => {
+  const btn = $('imgRunBtn');
+  btn.disabled = true; btn.textContent = 'Streaming DiT…';
+  $('imgBadge').className = 'badge warn';
+  $('imgBadge').textContent = 'Executing FlowEuler DiT…';
+  $('imgStatus').textContent = 'Streaming GGUF DiT transformer blocks via Leafcutter mmap…';
+  try {
+    const r = await fetch('/api/image/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: $('imgPrompt').value,
+        model_file: $('imgModel').value,
+        steps: parseInt($('imgSteps').value, 10) || 2,
+        grid_side: parseInt($('imgGrid').value, 10) || 8,
+        use_vl_cond: $('imgUseVl').checked
+      })
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      $('imgBadge').className = 'badge err';
+      $('imgBadge').textContent = 'Failed';
+      $('imgStatus').textContent = d.error || 'Image generation failed';
+    } else {
+      $('imgBadge').className = 'badge ok';
+      $('imgBadge').textContent = `${d.report.architecture} · ${(d.report.elapsed_ms / 1000).toFixed(2)}s · RSS ${d.report.rss_mb} MB`;
+      $('imgPreviewWrap').innerHTML = `<img src="${d.image_url}" style="width:256px;height:256px;border-radius:6px;">`;
+      $('imgReport').innerHTML = `<span><strong>${d.report.model_name}</strong> (${d.report.num_blocks} blocks, d=${d.report.hidden_dim})</span><span>${d.report.summary}</span><span>Conditioned prompt: ${d.conditioned_prompt}</span>`;
+      const dl = $('imgDownloadLink');
+      dl.href = d.image_url;
+      dl.download = d.file;
+      dl.classList.remove('hidden');
+      $('imgStatus').textContent = 'Completed via Leafcutter T2 native DiT streamer.';
+    }
+  } catch (e) {
+    $('imgStatus').textContent = 'Request error: ' + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = '🎨 Generate via Leafcutter DiT';
+  }
+};
+
+let meshAnimId = null;
+async function renderGlbWireframe(glbUrl) {
+  try {
+    const r = await fetch(glbUrl);
+    const buf = await r.arrayBuffer();
+    const dv = new DataView(buf);
+    if (dv.getUint32(0, true) !== 0x46546C67) return;
+    const jsonLen = dv.getUint32(12, true);
+    const jsonTxt = new TextDecoder().decode(new Uint8Array(buf, 20, jsonLen));
+    const gltf = JSON.parse(jsonTxt);
+    const binOff = 20 + jsonLen + 8;
+    const posView = gltf.bufferViews[0];
+    const colView = gltf.bufferViews[1];
+    const vertCount = gltf.accessors[0].count;
+    const pos = new Float32Array(buf, binOff + posView.byteOffset, vertCount * 3);
+    const col = new Float32Array(buf, binOff + colView.byteOffset, vertCount * 3);
+    const cv = $('meshCanvas'), g = cv.getContext('2d');
+    if (meshAnimId) cancelAnimationFrame(meshAnimId);
+    let angle = 0.4;
+    const spin = () => {
+      if ($('threeDView').classList.contains('hidden')) { meshAnimId = null; return; }
+      angle += 0.018;
+      g.fillStyle = '#10141a';
+      g.fillRect(0, 0, cv.width, cv.height);
+      const ca = Math.cos(angle), sa = Math.sin(angle);
+      const pts = [];
+      for (let i = 0; i < vertCount; i += 8) {
+        let cx = 0, cy = 0, cz = 0;
+        for (let k = 0; k < 8 && (i + k) < vertCount; k++) {
+          cx += pos[(i + k) * 3] / 8;
+          cy += pos[(i + k) * 3 + 1] / 8;
+          cz += pos[(i + k) * 3 + 2] / 8;
+        }
+        const rx = cx * ca - cz * sa;
+        const rz = cx * sa + cz * ca;
+        const ry = cy * 0.92 - rz * 0.35;
+        const depth = rz + 3.2;
+        const scale = 210 / Math.max(1.1, depth);
+        pts.push({
+          x: cv.width / 2 + rx * scale,
+          y: cv.height / 2 - ry * scale,
+          z: depth,
+          s: Math.max(5, 0.24 * scale),
+          r: Math.round((col[i * 3] || 0.5) * 255),
+          gg: Math.round((col[i * 3 + 1] || 0.7) * 255),
+          b: Math.round((col[i * 3 + 2] || 0.9) * 255),
+        });
+      }
+      pts.sort((a, b) => b.z - a.z);
+      for (const p of pts) {
+        g.fillStyle = `rgb(${p.r},${p.gg},${p.b})`;
+        g.strokeStyle = '#0f172a';
+        g.lineWidth = 1;
+        g.fillRect(p.x - p.s / 2, p.y - p.s / 2, p.s, p.s);
+        g.strokeRect(p.x - p.s / 2, p.y - p.s / 2, p.s, p.s);
+      }
+      meshAnimId = requestAnimationFrame(spin);
+    };
+    spin();
+  } catch {}
+}
+
+$('meshRunBtn').onclick = async () => {
+  const btn = $('meshRunBtn');
+  btn.disabled = true; btn.textContent = 'Streaming 3 Stages…';
+  $('meshBadge').className = 'badge warn';
+  $('meshBadge').textContent = 'Running TRELLIS.2 SafeTensors…';
+  try {
+    const r = await fetch('/api/3d/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: $('meshPrompt').value,
+        steps: parseInt($('meshSteps').value, 10) || 2
+      })
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      $('meshBadge').className = 'badge err';
+      $('meshBadge').textContent = 'Failed';
+      $('meshStatus').textContent = d.error || '3D synthesis failed';
+    } else {
+      $('meshBadge').className = 'badge ok';
+      $('meshBadge').textContent = `GLB ${(d.glb_bytes / 1024).toFixed(1)} KB · ${(d.report.elapsed_ms / 1000).toFixed(2)}s · RSS ${d.report.rss_mb} MB`;
+      $('meshReport').innerHTML = `<span><strong>${d.report.model_name}</strong></span><span>${d.report.summary}</span>`;
+      const dl = $('meshDownloadLink');
+      dl.href = d.glb_url;
+      dl.download = d.file;
+      dl.classList.remove('hidden');
+      $('meshStatus').textContent = 'Binary glTF 2.0 (.glb) exported & rendered in interactive 3D viewport.';
+      renderGlbWireframe(d.glb_url);
+    }
+  } catch (e) {
+    $('meshStatus').textContent = 'Request error: ' + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = '🧊 Synthesize 3D .glb Mesh (3 Stages)';
   }
 };
 

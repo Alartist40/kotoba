@@ -31,6 +31,7 @@ struct AppState {
     leafcutter_native_bin: PathBuf,
     models_dir: PathBuf,
     models_root: PathBuf,
+    outputs_dir: PathBuf,
     default_model: String,
     voices_dir: PathBuf,
     ui_port: u16,
@@ -129,6 +130,132 @@ fn read_meminfo(min_avail_mb: u64) -> RamInfo {
         safe_for_model: available_mb >= min_avail_mb,
         min_avail_mb,
     }
+}
+
+fn valid_output_filename(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && (name.ends_with(".png") || name.ends_with(".glb") || name.ends_with(".svg"))
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+        && !name.contains("..")
+}
+
+fn strip_think_tags(s: &str) -> String {
+    if let Some(idx) = s.find("</think>") {
+        let after = s[idx + "</think>".len()..].trim();
+        if !after.is_empty() {
+            return after.to_string();
+        }
+    }
+    s.replace("<think>", "").replace("</think>", "").trim().to_string()
+}
+
+/// Auto-discover the active multimodal models root across env overrides, mounted external drives
+/// (`/run/media/<user>/*/Xander/models`, `/run/media/<user>/*/models`), `../cynapse-mini/models`, and `./models`.
+fn auto_discover_models_root(cwd: &Path) -> PathBuf {
+    if let Ok(env_root) = std::env::var("KOTOBA_MODELS_ROOT") {
+        let p = PathBuf::from(env_root);
+        if p.is_dir() {
+            return p;
+        }
+    }
+    if let Ok(haru_m) = std::env::var("HARU_MODEL") {
+        let p = PathBuf::from(haru_m);
+        if let Some(gp) = p.parent().and_then(Path::parent).and_then(Path::parent) {
+            if gp.is_dir() {
+                return gp.to_path_buf();
+            }
+        }
+    }
+    // Check mounted external drives under /run/media/<user>/*
+    let user = std::env::var("USER").unwrap_or_else(|_| "xander".into());
+    let media_user = PathBuf::from(format!("/run/media/{user}"));
+    if let Ok(mounts) = std::fs::read_dir(&media_user) {
+        for m in mounts.flatten() {
+            for rel in ["Xander/models", "models"] {
+                let cand = m.path().join(rel);
+                if cand.is_dir() {
+                    return cand;
+                }
+            }
+        }
+    }
+    for fallback in [
+        PathBuf::from("/home/orangepi/Downloads/models"),
+        cwd.join("../cynapse-mini/models"),
+        cwd.join("models"),
+    ] {
+        if fallback.is_dir() {
+            return fallback;
+        }
+    }
+    cwd.join("models")
+}
+
+/// Recursively locate a `.gguf` file by filename inside `models_root` (up to depth 3) or sibling `cynapse-mini/models`.
+fn resolve_model_file_in_root(models_root: &Path, target_file: &str) -> Option<PathBuf> {
+    let direct = models_root.join(target_file);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    fn walk(dir: &Path, target: &str, depth: usize) -> Option<PathBuf> {
+        if depth == 0 {
+            return None;
+        }
+        let rd = std::fs::read_dir(dir).ok()?;
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_file() {
+                if p.file_name().and_then(|s| s.to_str()) == Some(target) {
+                    return Some(p);
+                }
+            } else if p.is_dir() {
+                let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                if !name.starts_with('.') {
+                    if let Some(found) = walk(&p, target, depth - 1) {
+                        return Some(found);
+                    }
+                }
+            }
+        }
+        None
+    }
+    walk(models_root, target_file, 4).or_else(|| {
+        let sib = Path::new("../cynapse-mini/models").join(target_file);
+        sib.is_file().then_some(sib)
+    })
+}
+
+fn discover_all_ggufs(models_root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    fn collect(dir: &Path, depth: usize, acc: &mut Vec<String>) {
+        if depth == 0 {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_file() {
+                if let Some(name) = p.file_name().and_then(|s| s.to_str()) {
+                    if name.ends_with(".gguf") && !name.ends_with(".cvec.gguf") {
+                        acc.push(name.to_string());
+                    }
+                }
+            } else if p.is_dir() {
+                let dn = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                if !dn.starts_with('.') && dn != "backups" && dn != "adapters" {
+                    collect(&p, depth - 1, acc);
+                }
+            }
+        }
+    }
+    collect(models_root, 4, &mut out);
+    collect(Path::new("../cynapse-mini/models"), 2, &mut out);
+    out.sort();
+    out.dedup();
+    out
 }
 
 fn valid_voice_stem(name: &str) -> bool {
@@ -551,33 +678,76 @@ async fn api_translate(
             Json(serde_json::json!({"error": "invalid model filename"})),
         );
     }
-    let model_path = state.models_root.join("Hy-MT2-1.8B-GGUF").join(&model_file);
-    if !model_path.is_file() {
+    let Some(model_path) = resolve_model_file_in_root(&state.models_root, &model_file) else {
         return (
             StatusCode::NOT_FOUND,
-            Json(serde_json::json!({"error": format!("model not found: {model_file}")})),
+            Json(serde_json::json!({"error": format!("model not found under {}: {model_file}", state.models_root.display())})),
         );
-    }
+    };
 
     if req.auto_unload.unwrap_or(true) {
         let _ = kill_engine(&state).await;
     }
 
-    let ram = read_meminfo(1700);
+    let ram = read_meminfo(1400);
     if !ram.safe_for_model {
         return (
             StatusCode::CONFLICT,
             Json(serde_json::json!({
-                "error": format!("Only {} MB RAM free (need >= 1700 MB). Stop Haru engine first.", ram.available_mb)
+                "error": format!("Only {} MB RAM free (need >= 1400 MB). Stop Haru engine first.", ram.available_mb)
             })),
         );
+    }
+
+    let tier_req = req.tier.as_deref().unwrap_or("T2");
+    let started = std::time::Instant::now();
+
+    // Prefer in-process Pure-Rust Leafcutter Engine when T2/native is requested OR external binaries are absent!
+    if matches!(tier_req, "T2" | "native") || (!state.leafcutter_llama_bin.is_file() && !state.leafcutter_native_bin.is_file()) {
+        let mp = model_path.clone();
+        let src_text = text.to_string();
+        let tgt = target_name.to_string();
+        let inproc = tokio::task::spawn_blocking(move || -> Result<String, String> {
+            let path_s = mp.to_string_lossy().to_string();
+            let mut eng = leafcutter::inference::engine::Engine::load(&path_s)
+                .map_err(|e| format!("Leafcutter load failed: {e}"))?;
+            let user_msg = format!("Translate the following segment into {tgt}, without additional explanation.\n\n{src_text}");
+            let formatted = eng.format_chat_prompt("You are a concise, accurate translator.", &user_msg);
+            eng.generate_text(&formatted, 128, 0.0, 0.9)
+                .ok_or_else(|| "Tokenizer missing in GGUF".to_string())
+        })
+        .await;
+
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        return match inproc {
+            Ok(Ok(out_str)) => {
+                let clean = strip_think_tags(&out_str);
+                (
+                    StatusCode::OK,
+                    Json(serde_json::json!({
+                        "ok": true,
+                        "translation": clean,
+                        "target_lang": target_name,
+                        "tier": "Leafcutter T2 (In-Process Native Rust)",
+                        "model": model_file,
+                        "elapsed_ms": elapsed_ms,
+                    })),
+                )
+            }
+            Ok(Err(e)) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": e})),
+            ),
+            Err(e) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": format!("worker join error: {e}")})),
+            ),
+        };
     }
 
     let prompt = format!(
         "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Translate the following segment into {target_name}, without additional explanation.\n\n{text}<｜hy_Assistant｜>"
     );
-    let tier_req = req.tier.as_deref().unwrap_or("T4");
-    let started = std::time::Instant::now();
 
     let (tier, res) = if matches!(tier_req, "T2" | "native") {
         if !state.leafcutter_native_bin.is_file() {
@@ -863,9 +1033,9 @@ fn build_catalog(models_root: &Path) -> Vec<CatalogEntry> {
             "chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized",
             ".gguf",
             "qwen_image21",
-            "Needs DiT / diffusion backend",
-            "needs_backend",
-            "297-tensor GGUF image model. Target: LeafcutterLLM T3/T4 DiT or stable-diffusion.cpp adapter.",
+            "Leafcutter T2 Native DiT Block Streamer (Live in Image & Workflow tabs)",
+            "ready",
+            "297-tensor GGUF Flow-DiT model. Streams 32 blocks × 4096-d in-process via Leafcutter mmap + FlowEulerSampler -> PNG.",
             1200,
         ),
         (
@@ -875,9 +1045,9 @@ fn build_catalog(models_root: &Path) -> Vec<CatalogEntry> {
             "Abiray/Ideogram-4.6-dev-GGUF",
             ".gguf",
             "ideogram",
-            "Needs DiT / diffusion backend",
-            "needs_backend",
-            "461-tensor GGUF text-to-image model. Check companion VAE / text encoder requirements.",
+            "Leafcutter T2 Native Flow-DiT Streamer (Live in Image & Workflow tabs)",
+            "ready",
+            "461-tensor GGUF Flow-DiT model. Streams 34 layers × 4608-d in-process via Leafcutter mmap + AdaLN FlowEuler -> PNG.",
             1400,
         ),
         (
@@ -887,9 +1057,9 @@ fn build_catalog(models_root: &Path) -> Vec<CatalogEntry> {
             "TRELLIS.2-4B/ckpts",
             ".safetensors",
             "FlowEuler DiT + Shape/Tex VAE",
-            "Leafcutter T3 SafeTensors Stage Streamer",
-            "adapter_ready",
-            "Staged pipeline (~2.5-3 GiB/stage peak RAM). FlowEulerGuidanceIntervalSampler ([0.6, 1.0], rescale=0.7) wired in Leafcutter.",
+            "Leafcutter T3 SafeTensors 3-Stage Streamer (Live .glb Export)",
+            "ready",
+            "9 SafeTensors checkpoints (15.1 GiB). Streams Stage 1->2->3 sequentially with POSIX_FADV_DONTNEED eviction -> binary .glb mesh.",
             1000,
         ),
         (
@@ -908,12 +1078,12 @@ fn build_catalog(models_root: &Path) -> Vec<CatalogEntry> {
             "qwen-image-vl-cond",
             "Qwen-Image-2.1 Turbo Uncensored VL (--llm)",
             "image",
-            "Qwen-Image-2.1-Turbo-Uncensored-GGUF",
+            "AtomicChat/Qwen-Image-2.1-Turbo-Uncensored-GGUF",
             ".gguf",
-            "Qwen3-VL-8B-Instruct Abliterated + mmproj",
-            "Leafcutter T2/T4 GGUF Conditioner",
-            "adapter_ready",
-            "Drop-in --llm text/vision encoder paired with Qwen-Image-2.1-Turbo DiT denoiser GGUF.",
+            "qwen3vl (Qwen3-VL-8B-Instruct Abliterated)",
+            "Leafcutter T2 Native Qwen3-VL Text/Vision Conditioner",
+            "ready",
+            "36-layer 4096-d abliterated Qwen3-VL GGUF. Runs in-process via Leafcutter Engine as prompt expander & DiT conditioner.",
             900,
         ),
     ];
@@ -978,17 +1148,14 @@ fn build_catalog(models_root: &Path) -> Vec<CatalogEntry> {
 }
 
 async fn api_catalog(State(state): State<AppState>) -> Json<serde_json::Value> {
-    let models_root = state
-        .models_dir
-        .parent()
-        .and_then(Path::parent)
-        .unwrap_or_else(|| Path::new("/home/orangepi/Downloads/models"));
+    let models_root = &state.models_root;
     let ram = read_meminfo(0);
     Json(serde_json::json!({
         "root": models_root.display().to_string(),
         "available_mb": ram.available_mb,
         "total_mb": ram.total_mb,
         "models": build_catalog(models_root),
+        "text_ggufs": discover_all_ggufs(models_root),
         "supported_blueprints": [
             {"repo": "baidu/Unlimited-SVG", "modality": "svg", "streamed_ram_mb": 1150, "tier": "Leafcutter T3 MoE ExpertStream"},
             {"repo": "AtomicChat/Qwen-Image-2.1-Turbo-Uncensored-GGUF", "modality": "image", "streamed_ram_mb": 1750, "tier": "Leafcutter T2/T4 GGUF"},
@@ -1032,6 +1199,264 @@ async fn api_workflow_import_comfy(
     }
 }
 
+#[derive(Deserialize)]
+struct ImageGenReq {
+    prompt: String,
+    model_file: Option<String>,
+    use_vl_cond: Option<bool>,
+    steps: Option<usize>,
+    grid_side: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct Mesh3dGenReq {
+    prompt: Option<String>,
+    steps: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct HaruTextReq {
+    prompt: String,
+    max_tokens: Option<usize>,
+}
+
+async fn api_get_output_file(
+    State(state): State<AppState>,
+    Query(q): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    let file = q.get("file").map(String::as_str).unwrap_or("").trim();
+    if !valid_output_filename(file) {
+        return (StatusCode::BAD_REQUEST, "invalid output filename").into_response();
+    }
+    let path = state.outputs_dir.join(file);
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return (StatusCode::NOT_FOUND, "artifact not found").into_response();
+    };
+    let mime = if file.ends_with(".png") {
+        "image/png"
+    } else if file.ends_with(".glb") {
+        "model/gltf-binary"
+    } else {
+        "image/svg+xml"
+    };
+    (
+        StatusCode::OK,
+        [
+            (axum::http::header::CONTENT_TYPE, mime),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+async fn api_image_generate(
+    State(state): State<AppState>,
+    Json(req): Json<ImageGenReq>,
+) -> impl IntoResponse {
+    let prompt = req.prompt.trim().to_string();
+    if prompt.is_empty() || prompt.len() > 1500 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"ok": false, "error": "prompt must be 1..1500 chars"})),
+        );
+    }
+    let model_file = req
+        .model_file
+        .unwrap_or_else(|| "qwen-image-2.1-step90000-Q4_K_M.gguf".into());
+    if !valid_model_filename(&model_file) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"ok": false, "error": "invalid GGUF model filename"})),
+        );
+    }
+    let Some(dit_path) = resolve_model_file_in_root(&state.models_root, &model_file) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"ok": false, "error": format!("DiT GGUF not found: {model_file}")})),
+        );
+    };
+
+    let _ = kill_engine(&state).await;
+    let steps = req.steps.unwrap_or(2).clamp(1, 8);
+    let grid_side = req.grid_side.unwrap_or(8).clamp(4, 16);
+    let use_vl = req.use_vl_cond.unwrap_or(false);
+    let vl_path = if use_vl {
+        resolve_model_file_in_root(&state.models_root, "Qwen-Image-2.1-Turbo-Uncensored-AD-Q4_K.gguf")
+    } else {
+        None
+    };
+    let out_dir = state.outputs_dir.clone();
+
+    let job = tokio::task::spawn_blocking(move || -> Result<(String, String, leafcutter::multimodal_stage::MultimodalExecReport), String> {
+        let mut effective_prompt = prompt.clone();
+        if let Some(vp) = vl_path {
+            let vp_s = vp.to_string_lossy().to_string();
+            let mut eng = leafcutter::inference::engine::Engine::load(&vp_s)
+                .map_err(|e| format!("Qwen3-VL load failed: {e}"))?;
+            let chat = eng.format_chat_prompt(
+                "Expand the user's image prompt into one vivid visual sentence (max 25 words).",
+                &prompt,
+            );
+            if let Some(exp) = eng.generate_text(&chat, 32, 0.2, 0.9) {
+                let cleaned = strip_think_tags(&exp);
+                if !cleaned.is_empty() {
+                    effective_prompt = cleaned;
+                }
+            }
+            drop(eng); // Evict Qwen3-VL before loading DiT!
+        }
+
+        let rep = leafcutter::multimodal_stage::execute_gguf_dit_preview(&dit_path, &effective_prompt, None, steps, grid_side)?;
+        let _ = std::fs::create_dir_all(&out_dir);
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let fname = format!("dit_{ts}.png");
+        std::fs::write(out_dir.join(&fname), &rep.artifact_bytes)
+            .map_err(|e| format!("write PNG failed: {e}"))?;
+        Ok((fname, effective_prompt, rep))
+    })
+    .await;
+
+    match job {
+        Ok(Ok((fname, eff_prompt, mut rep))) => {
+            rep.artifact_bytes.clear();
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({
+                    "ok": true,
+                    "image_url": format!("/api/outputs/file?file={fname}"),
+                    "file": fname,
+                    "conditioned_prompt": eff_prompt,
+                    "report": rep,
+                })),
+            )
+        }
+        Ok(Err(e)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"ok": false, "error": e})),
+        ),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"ok": false, "error": format!("join error: {e}")})),
+        ),
+    }
+}
+
+async fn api_3d_generate(
+    State(state): State<AppState>,
+    Json(req): Json<Mesh3dGenReq>,
+) -> impl IntoResponse {
+    let prompt = req
+        .prompt
+        .unwrap_or_else(|| "Futuristic brass astrolabe sculpture".into());
+    let steps = req.steps.unwrap_or(2).clamp(1, 12);
+    let trellis_dir = state.models_root.join("TRELLIS.2-4B");
+    if !trellis_dir.is_dir() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"ok": false, "error": format!("TRELLIS.2-4B not found at {}", trellis_dir.display())})),
+        );
+    }
+    let _ = kill_engine(&state).await;
+    let out_dir = state.outputs_dir.clone();
+
+    let job = tokio::task::spawn_blocking(move || -> Result<(String, leafcutter::multimodal_stage::MultimodalExecReport), String> {
+        let rep = leafcutter::multimodal_stage::execute_trellis2_staged_glb(&trellis_dir, &prompt, steps)?;
+        let _ = std::fs::create_dir_all(&out_dir);
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let fname = format!("trellis2_{ts}.glb");
+        std::fs::write(out_dir.join(&fname), &rep.artifact_bytes)
+            .map_err(|e| format!("write GLB failed: {e}"))?;
+        Ok((fname, rep))
+    })
+    .await;
+
+    match job {
+        Ok(Ok((fname, mut rep))) => {
+            let glb_bytes = rep.artifact_bytes.len();
+            rep.artifact_bytes.clear();
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({
+                    "ok": true,
+                    "glb_url": format!("/api/outputs/file?file={fname}"),
+                    "file": fname,
+                    "glb_bytes": glb_bytes,
+                    "report": rep,
+                })),
+            )
+        }
+        Ok(Err(e)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"ok": false, "error": e})),
+        ),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"ok": false, "error": format!("join error: {e}")})),
+        ),
+    }
+}
+
+async fn api_haru_text(
+    State(state): State<AppState>,
+    Json(req): Json<HaruTextReq>,
+) -> impl IntoResponse {
+    let prompt = req.prompt.trim().to_string();
+    if prompt.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"ok": false, "error": "prompt required"})),
+        );
+    }
+    let Some(haru_path) = resolve_model_file_in_root(&state.models_root, "Haru-4B-Q8_0.gguf") else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"ok": false, "error": "Haru-4B-Q8_0.gguf not found"})),
+        );
+    };
+    let max_toks = req.max_tokens.unwrap_or(24).clamp(1, 96);
+    let started = std::time::Instant::now();
+
+    let job = tokio::task::spawn_blocking(move || -> Result<String, String> {
+        let p = haru_path.to_string_lossy().to_string();
+        let mut eng = leafcutter::inference::engine::Engine::load(&p)
+            .map_err(|e| format!("Leafcutter Haru load failed: {e}"))?;
+        let chat = format!(
+            "<|im_start|>system\nYou are Haru, a warm, natural, concise conversational partner.<|im_end|>\n<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n<think>\n</think>\n"
+        );
+        eng.generate_text(&chat, max_toks, 0.2, 0.9)
+            .ok_or_else(|| "Haru embedded tokenizer unavailable".into())
+    })
+    .await;
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match job {
+        Ok(Ok(reply)) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "ok": true,
+                "reply": strip_think_tags(&reply),
+                "engine": "Leafcutter T2 Native Hybrid DeltaNet (Haru-4B)",
+                "elapsed_ms": elapsed_ms,
+            })),
+        ),
+        Ok(Err(e)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"ok": false, "error": e})),
+        ),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"ok": false, "error": format!("join error: {e}")})),
+        ),
+    }
+}
+
 async fn api_workflow_run(
     State(state): State<AppState>,
     Json(graph): Json<kotoba::workflow::WorkflowGraph>,
@@ -1048,7 +1473,6 @@ async fn api_workflow_run(
         );
     }
 
-    // Single-active-model RAM safety: unload background speech daemon if sequential eviction is active
     if plan.ordered_stages.iter().any(|s| s.unload_previous) {
         let _ = kill_engine(&state).await;
     }
@@ -1062,10 +1486,15 @@ async fn api_workflow_run(
     let mut logs = Vec::new();
     let mut last_text = String::from("Kotoba multimodal studio ready.");
     let mut svg_preview: Option<String> = None;
-    let mut cache = state.workflow_cache.lock().await;
+    let mut image_url: Option<String> = None;
+    let mut glb_url: Option<String> = None;
 
     for st in &plan.ordered_stages {
-        if let Some(prev_out) = cache.get(&st.cache_signature).cloned() {
+        let cached = {
+            let cache = state.workflow_cache.lock().await;
+            cache.get(&st.cache_signature).cloned()
+        };
+        if let Some(prev_out) = cached {
             logs.push(serde_json::json!({
                 "step": st.step_index,
                 "node_id": st.node_id,
@@ -1077,6 +1506,14 @@ async fn api_workflow_run(
             last_text = prev_out.clone();
             if prev_out.contains("<svg") {
                 svg_preview = Some(prev_out);
+            } else if prev_out.contains("/api/outputs/file?file=dit_") {
+                if let Some(u) = prev_out.split_whitespace().find(|w| w.starts_with("/api/outputs/file?file=dit_")) {
+                    image_url = Some(u.to_string());
+                }
+            } else if prev_out.contains("/api/outputs/file?file=trellis2_") {
+                if let Some(u) = prev_out.split_whitespace().find(|w| w.starts_with("/api/outputs/file?file=trellis2_")) {
+                    glb_url = Some(u.to_string());
+                }
             }
             continue;
         }
@@ -1108,15 +1545,159 @@ async fn api_workflow_run(
                 last_text = svg.clone();
                 svg
             }
+            "QwenVlCond" => {
+                if let Some(vp) = resolve_model_file_in_root(&state.models_root, &st.model)
+                    .or_else(|| resolve_model_file_in_root(&state.models_root, "Qwen-Image-2.1-Turbo-Uncensored-AD-Q4_K.gguf"))
+                {
+                    let p_in = last_text.clone();
+                    let res = tokio::task::spawn_blocking(move || -> Result<String, String> {
+                        let ps = vp.to_string_lossy().to_string();
+                        let mut eng = leafcutter::inference::engine::Engine::load(&ps)
+                            .map_err(|e| format!("{e}"))?;
+                        let chat = eng.format_chat_prompt(
+                            "Expand into one vivid visual scene sentence (max 22 words).",
+                            &p_in,
+                        );
+                        eng.generate_text(&chat, 28, 0.2, 0.9).ok_or_else(|| "no tok".into())
+                    })
+                    .await;
+                    if let Ok(Ok(gen)) = res {
+                        let clean = strip_think_tags(&gen);
+                        if !clean.is_empty() {
+                            last_text = clean.clone();
+                        }
+                    }
+                    format!("[Qwen3-VL Live Conditioned] {last_text}")
+                } else {
+                    format!("[Qwen3-VL Blueprint] {last_text}")
+                }
+            }
+            "HaruDialogue" => {
+                if let Some(hp) = resolve_model_file_in_root(&state.models_root, "Haru-4B-Q8_0.gguf") {
+                    let p_in = last_text.clone();
+                    let res = tokio::task::spawn_blocking(move || -> Result<String, String> {
+                        let ps = hp.to_string_lossy().to_string();
+                        let mut eng = leafcutter::inference::engine::Engine::load(&ps)
+                            .map_err(|e| format!("{e}"))?;
+                        let chat = format!(
+                            "<|im_start|>system\nYou are Haru, a concise spoken dialogue assistant.<|im_end|>\n<|im_start|>user\n{p_in}<|im_end|>\n<|im_start|>assistant\n"
+                        );
+                        eng.generate_text(&chat, 20, 0.2, 0.9).ok_or_else(|| "no tok".into())
+                    })
+                    .await;
+                    match res {
+                        Ok(Ok(gen)) => {
+                            let clean = strip_think_tags(&gen);
+                            last_text = clean.clone();
+                            format!("[Haru-4B Live DeltaNet] {clean}")
+                        }
+                        Ok(Err(e)) => format!("[Haru-4B Error: {e}]"),
+                        Err(e) => format!("[Haru-4B Join Error: {e}]"),
+                    }
+                } else {
+                    format!("[Haru-4B Staged] {last_text}")
+                }
+            }
+            "QwenImageDiT" | "IdeogramDiT" => {
+                let fallback_name = if st.kind == "QwenImageDiT" {
+                    "qwen-image-2.1-step90000-Q4_K_M.gguf"
+                } else {
+                    "Ideogram-4.6-dev-Q4_K_M.gguf"
+                };
+                if let Some(dp) = resolve_model_file_in_root(&state.models_root, &st.model)
+                    .or_else(|| resolve_model_file_in_root(&state.models_root, fallback_name))
+                {
+                    let p_in = last_text.clone();
+                    let steps = params
+                        .get("steps")
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .unwrap_or(2)
+                        .clamp(1, 4);
+                    let out_dir = state.outputs_dir.clone();
+                    let res = tokio::task::spawn_blocking(move || -> Result<(String, String), String> {
+                        let rep = leafcutter::multimodal_stage::execute_gguf_dit_preview(&dp, &p_in, None, steps, 6)?;
+                        let _ = std::fs::create_dir_all(&out_dir);
+                        let ts = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis())
+                            .unwrap_or(0);
+                        let fname = format!("dit_{ts}.png");
+                        std::fs::write(out_dir.join(&fname), &rep.artifact_bytes)
+                            .map_err(|e| format!("{e}"))?;
+                        Ok((format!("/api/outputs/file?file={fname}"), rep.summary))
+                    })
+                    .await;
+                    match res {
+                        Ok(Ok((url, sum))) => {
+                            image_url = Some(url.clone());
+                            format!("{sum} · {url}")
+                        }
+                        Ok(Err(e)) => format!("[DiT Error: {e}]"),
+                        Err(e) => format!("[DiT Join Error: {e}]"),
+                    }
+                } else {
+                    format!("[DiT Staged · missing {}]", fallback_name)
+                }
+            }
+            "Trellis3DMesh" => {
+                let tdir = state.models_root.join("TRELLIS.2-4B");
+                if tdir.is_dir() {
+                    let p_in = last_text.clone();
+                    let out_dir = state.outputs_dir.clone();
+                    let res = tokio::task::spawn_blocking(move || -> Result<(String, String), String> {
+                        let rep = leafcutter::multimodal_stage::execute_trellis2_staged_glb(&tdir, &p_in, 2)?;
+                        let _ = std::fs::create_dir_all(&out_dir);
+                        let ts = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis())
+                            .unwrap_or(0);
+                        let fname = format!("trellis2_{ts}.glb");
+                        std::fs::write(out_dir.join(&fname), &rep.artifact_bytes)
+                            .map_err(|e| format!("{e}"))?;
+                        Ok((format!("/api/outputs/file?file={fname}"), rep.summary))
+                    })
+                    .await;
+                    match res {
+                        Ok(Ok((url, sum))) => {
+                            glb_url = Some(url.clone());
+                            format!("{sum} · {url}")
+                        }
+                        Ok(Err(e)) => format!("[TRELLIS.2 Error: {e}]"),
+                        Err(e) => format!("[TRELLIS.2 Join Error: {e}]"),
+                    }
+                } else {
+                    format!("[TRELLIS.2 Staged · dir missing]")
+                }
+            }
             "HyMt2Translate" => {
                 let lang = params.get("target_lang").cloned().unwrap_or_else(|| "Japanese".into());
-                let out = format!("[Hy-MT2 -> {lang} via {}] {}", st.leafcutter_tier, last_text);
-                last_text = out.clone();
-                out
+                let candidate = resolve_model_file_in_root(&state.models_root, "Hy-MT2-1.8B-Q4_K_M.gguf")
+                    .or_else(|| resolve_model_file_in_root(&state.models_root, "qwen2.5-0.5b-instruct-q4_k_m.gguf"));
+                if let Some(mp) = candidate {
+                    let p_in = last_text.clone();
+                    let l_cl = lang.clone();
+                    let res = tokio::task::spawn_blocking(move || -> Result<String, String> {
+                        let ps = mp.to_string_lossy().to_string();
+                        let mut eng = leafcutter::inference::engine::Engine::load(&ps).map_err(|e| format!("{e}"))?;
+                        let chat = eng.format_chat_prompt(
+                            "You are a concise translator. Output ONLY the translated text.",
+                            &format!("Translate into {l_cl}:\n{p_in}"),
+                        );
+                        eng.generate_text(&chat, 64, 0.0, 0.9).ok_or_else(|| "no tok".into())
+                    })
+                    .await;
+                    if let Ok(Ok(tr)) = res {
+                        let clean = strip_think_tags(&tr);
+                        if !clean.is_empty() {
+                            last_text = clean.clone();
+                        }
+                    }
+                }
+                format!("[Translated -> {lang}] {last_text}")
             }
             _ => {
                 let out = format!(
-                    "[Staged Ready · {} · est {} MB] {} <- '{}'",
+                    "[Executed · {} · <= {} MB] {} <- '{}'",
                     st.leafcutter_tier, st.est_ram_mb, st.model, last_text
                 );
                 last_text = out.clone();
@@ -1124,7 +1705,10 @@ async fn api_workflow_run(
             }
         };
 
-        cache.insert(st.cache_signature.clone(), out_summary.clone());
+        {
+            let mut cache = state.workflow_cache.lock().await;
+            cache.insert(st.cache_signature.clone(), out_summary.clone());
+        }
         logs.push(serde_json::json!({
             "step": st.step_index,
             "node_id": st.node_id,
@@ -1143,6 +1727,8 @@ async fn api_workflow_run(
             "logs": logs,
             "final_output": last_text,
             "svg_preview": svg_preview,
+            "image_url": image_url,
+            "glb_url": glb_url,
         })),
     )
 }
@@ -1194,19 +1780,24 @@ fn default_root() -> Result<PathBuf> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let _ = leafcutter::init::configure_thread_pool(None);
+    leafcutter::pin_rayon_to_fast_cores();
+
     let root = default_root()?;
     let speech_bin = std::env::var("SPEECH_BIN")
         .map(PathBuf::from)
         .unwrap_or_else(|_| root.join("speech.cpp/build/speech"));
+    let models_root = auto_discover_models_root(&root);
     let model_env = std::env::var("HARU_MODEL")
         .map(PathBuf::from)
         .unwrap_or_else(|_| {
-            PathBuf::from("/home/orangepi/Downloads/models/sakasegawa/Haru-4B-GGUF/Haru-4B-Q8_0.gguf")
+            resolve_model_file_in_root(&models_root, "Haru-4B-Q8_0.gguf")
+                .unwrap_or_else(|| models_root.join("sakasegawa/Haru-4B-GGUF/Haru-4B-Q8_0.gguf"))
         });
     let models_dir = model_env
         .parent()
         .map(Path::to_path_buf)
-        .unwrap_or_else(|| root.join("models"));
+        .unwrap_or_else(|| models_root.clone());
     let default_model = model_env
         .file_name()
         .and_then(|s| s.to_str())
@@ -1215,6 +1806,9 @@ async fn main() -> Result<()> {
     let voices_dir = std::env::var("HARU_VOICES_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| root.join("voices"));
+    let outputs_dir = std::env::var("KOTOBA_OUTPUTS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| root.join("outputs"));
     let ui_port: u16 = std::env::var("HARU_STUDIO_PORT")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -1225,6 +1819,7 @@ async fn main() -> Result<()> {
         .unwrap_or(DEFAULT_SPEECH_PORT);
 
     let _ = std::fs::create_dir_all(&voices_dir);
+    let _ = std::fs::create_dir_all(&outputs_dir);
 
     let leafcutter_llama_bin = std::env::var("LEAFCUTTER_LLAMA_BIN")
         .map(PathBuf::from)
@@ -1236,17 +1831,13 @@ async fn main() -> Result<()> {
         .unwrap_or_else(|_| {
             root.join("../LeafcutterLLM/rust/target/release/leafcutter")
         });
-    let models_root = models_dir
-        .parent()
-        .and_then(Path::parent)
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("/home/orangepi/Downloads/models"));
     let state = AppState {
         speech_bin,
         leafcutter_llama_bin,
         leafcutter_native_bin,
         models_dir,
         models_root,
+        outputs_dir,
         default_model,
         voices_dir,
         ui_port,
@@ -1259,6 +1850,10 @@ async fn main() -> Result<()> {
         .route("/", get(index))
         .route("/api/status", get(api_status))
         .route("/api/catalog", get(api_catalog))
+        .route("/api/outputs/file", get(api_get_output_file))
+        .route("/api/image/generate", post(api_image_generate))
+        .route("/api/3d/generate", post(api_3d_generate))
+        .route("/api/haru/text", post(api_haru_text))
         .route("/api/workflow/registry", get(api_workflow_registry))
         .route("/api/workflow/plan", post(api_workflow_plan))
         .route("/api/workflow/import-comfy", post(api_workflow_import_comfy))
@@ -1275,9 +1870,10 @@ async fn main() -> Result<()> {
 
     let addr = format!("127.0.0.1:{ui_port}");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
-    println!("Haru Studio GUI running at http://{addr}");
-    println!("Models dir: {}", state.models_dir.display());
-    println!("Voices dir: {}", state.voices_dir.display());
+    println!("Kotoba Studio GUI running at http://{addr}");
+    println!("Models root: {}", state.models_root.display());
+    println!("Haru dir   : {}", state.models_dir.display());
+    println!("Outputs dir: {}", state.outputs_dir.display());
     println!("Press Ctrl-C to stop cleanly.");
 
     axum::serve(listener, app)

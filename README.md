@@ -26,9 +26,13 @@ Other launcher modes:
 ```
 
 ### Haru & Multimodal Studio Features
+- **Live In-Process LeafcutterLLM Multimodal Execution (All 5 Tabs Operational)**:
+  - **🎨 Image Tab (`POST /api/image/generate`)**: Streams `qwen_image21` (`Qwen-Image-2.1`) and `ideogram` (`Ideogram-4.6-dev`) Flow-DiT GGUF blocks in-process via zero-copy `mmap` + `MADV_DONTNEED` (`1,279 MB` peak RSS), optional Stage-1 `Qwen3-VL-8B` prompt expansion with auto-evict, and dependency-free 256×256 PNG output.
+  - **🧊 3D Tab (`POST /api/3d/generate`)**: Executes `TRELLIS.2-4B` across 3 sequential SafeTensors stages (`ss_flow` -> `POSIX_FADV_DONTNEED` -> `slat_shape` + 32-ch SLAT denorm -> `POSIX_FADV_DONTNEED` -> `slat_tex`) into a standards-compliant binary glTF 2.0 `.glb` mesh (`1,279 MB` peak RSS) with interactive rotating 3D canvas preview.
+  - **🎙 Dialogue & 🌐 Translate Tabs (`POST /api/haru/text`, `POST /api/translate`)**: Native Leafcutter T2 32-layer Hybrid Gated DeltaNet execution for `Haru-4B-Q8_0.gguf` alongside `speech.cpp` full-duplex voice, plus in-process GGUF translation (`Q2_K`/`Q3_K`/`Q4_K`/`Q5_0`/`Q5_1`/`Q6_K`/`Q8_0`) with automatic external-drive discovery (`/run/media/$USER/*/Xander/models`).
 - **ComfyUI-Style Workflow Graph (`🔗 Workflow` tab + `src/workflow.rs`)**:
-  - Typed port DAG (`TEXT`, `SVG`, `AUDIO`, `IMAGE`, `LATENT`, `MESH_3D`, `VOICE`), Kahn cycle detection, and ComfyUI deterministic upstream node cache (`[CACHE HIT · 0 ms]`).
-  - **ComfyUI JSON Importer** (`POST /api/workflow/import-comfy`): imports standard ComfyUI `{ "nodes": [...], "links": [...] }` workflows (e.g. `Abiray/Ideogram-4.6-dev-GGUF/workflows/Ideogram_4.6_dev_GGUF_T2I_Workflow.json`).
+  - Typed port DAG (`TEXT`, `SVG`, `AUDIO`, `IMAGE`, `MASK`, `LATENT`, `MESH_3D`, `VOICE`) with ComfyUI `IMAGE <-> MASK` polymorphism, Kahn cycle detection, live PNG/GLB/SVG output rendering, and deterministic upstream node cache (`100% [CACHE HIT · 0 ms]` on unchanged upstream subgraphs).
+  - **ComfyUI JSON Importer** (`POST /api/workflow/import-comfy`): imports standard ComfyUI `{ "nodes": [...], "links": [...] }` workflows (including `UnetLoaderGGUF`, `CLIPLoaderGGUF`, `CLIPTextEncode`, `ImageInvert`, `Morphology`, `GetImageSize`, `SaveImage`).
   - **Verified 5-Model HuggingFace Blueprints & Leafcutter Low-RAM Stage Planner**:
     - `baidu/Unlimited-SVG` (`DeepSeek-V2 MoE` 64 routed / top-6 + `SAM-ViT-B` + `CLIP-L` → ~1.15 GiB streamed peak via Leafcutter `ExpertStreamer`)
     - `AtomicChat/Qwen-Image-2.1-Turbo-Uncensored-GGUF` (`Qwen3-VL-8B` abliterated `--llm` + `mmproj` + DiT Turbo)

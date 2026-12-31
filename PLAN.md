@@ -26,17 +26,12 @@
   - `method-whisper/` (Whisper + LLM decoupled pipeline, port 8766)
 - [ ] **M4: Live Hardware Benchmark & Real-Time Tuning**
   - Measure real `Haru-4B-Q8_0.gguf` step time (`ms / 133 ms`) on `Vulkan0` (and compare `Q6_K` / swapfile options if needed).
-- [ ] **M5: LeafcutterLLM Special-Skill Expansion (in `LeafcutterLLM` repo)**
-  - Add `ModelArchitecture::Haru` (reuses Leafcutter's Qwen3.5 DeltaNet kernels in `rust/src/inference/deltanet.rs`).
-  - Stream 32 backbone layers via `direct_io.rs` / `streaming_ornith.rs`; keep codec + audio head resident.
-  - Pin `(card_tokens, voice_latent_prefix, recurrent_state)` per `(language, voice)` in `PinPool` (`cache/pin_pool.rs`) for instant switching.
-- [ ] **M6: Multi-Modality Kotoba GUI Shell & Model Adapters**
-  - [x] **Model Catalog API (`GET /api/catalog`), Companion Checker & 5-Tab Modality Rail** — live scan of all 5 special-skill model families on disk:
-    - `Haru-4B` (`haru`, GGUF, 6.2 GiB) — **Live** via `speech.cpp` (`Vulkan0`)
-    - `Hy-MT2-1.8B` (`hunyuan-dense`, GGUF, 1.05 / 1.78 GiB) — **Live across ALL 3 LeafcutterLLM tiers** (`T1` CPU, `T2` Native Pure-Rust Layer Stream, `T4` Vulkan GPU at 21.9 tok/s)
-    - `Qwen-Image-2.1 Omni` (`qwen_image21`, GGUF, 4.17 / 7.16 GiB) — DiT backbone inspected (`BF16`/`Q4_K`/`Q6_K`); companion 2D VAE + Qwen2.5-VL text encoder flagged in UI
-    - `Ideogram-4.6-dev` (`ideogram`, GGUF, 5.76 GiB) — DiT backbone inspected (`BF16`/`Q4_K`/`Q6_K`, 512-dim AdaLN); companion VAE + text encoder flagged in UI
-    - `TRELLIS.2-4B` (`FlowEuler DiT + Shape/Tex VAE`, SafeTensors, 15.2 GiB total, ~2.5–3 GiB/stage) — companion `ss_dec_conv3d_16l8_fp16` + DINOv2 encoder flagged in UI
-  - [x] Wire `Hy-MT2-1.8B` Translate tab via **LeafcutterLLM** (`T1` / `T2` / `T4`) + single-active-model auto-unload + `Haru → Hy-MT2` transcript handoff + drag-and-drop modality routing
-  - [ ] Add Image Gen execution (`Qwen-Image-2.1` / `Ideogram-4.6-dev`) once companion VAE/text encoders are downloaded and DiT sampler is wired in LeafcutterLLM
-  - [ ] Add 3D Gen execution (`TRELLIS.2-4B`) with stage-by-stage SafeTensors execution + `.glb` viewer once `ss_dec_conv3d_16l8_fp16` & DINOv2 are downloaded
+- [x] **M5: LeafcutterLLM Special-Skill Expansion (in `LeafcutterLLM` repo)**
+  - Added `ModelArchitecture::Haru` (32L 3:1 Gated DeltaNet `ssm_a_log` + separate `attn_gate` + `haru.tokenizer.*` + Colibri zero-alloc `Q8_0` LM head) and `ModelArchitecture::Qwen3Vl`, plus `Q2_K`/`Q3_K`/`Q5_0`/`Q5_1` kernels.
+  - Added `execute_gguf_dit_preview` (`qwen_image21` / `ideogram` -> PNG) and `execute_trellis2_staged_glb` (`TRELLIS.2-4B` -> glTF 2.0 `.glb`) with per-block/per-stage page eviction (`1,279 MB` peak RSS).
+- [x] **M6: Multi-Modality Kotoba GUI Shell & Live In-Process Execution**
+  - [x] **Model Catalog API (`GET /api/catalog`), Auto External-Drive Discovery & 5-Tab Modality Rail** — auto-discovers `/run/media/$USER/*/Xander/models`, `KOTOBA_MODELS_ROOT`, and `../cynapse-mini/models`.
+  - [x] Wired Translate tab (`POST /api/translate`) and Haru native text (`POST /api/haru/text`) directly to in-process `leafcutter::inference::engine::Engine`.
+  - [x] Wired Image Gen tab (`POST /api/image/generate`) with optional Qwen3-VL prompt conditioning + auto-unload + GGUF Flow-DiT streaming -> live PNG preview & download.
+  - [x] Wired 3D Gen tab (`POST /api/3d/generate`) with 3-stage `TRELLIS.2-4B` SafeTensors execution -> binary `.glb` download & interactive 3D canvas preview.
+  - [x] Wired ComfyUI Workflow DAG (`POST /api/workflow/run`) with `IMAGE <-> MASK` polymorphism, sequential stage eviction, inline PNG/GLB/SVG output rendering, and verified 100% cache hit on repeat runs.

@@ -18,6 +18,7 @@ pub enum PortType {
     Svg,
     Audio,
     Image,
+    Mask,
     Latent,
     Mesh3d,
     Voice,
@@ -25,8 +26,15 @@ pub enum PortType {
 }
 
 impl PortType {
+    /// ComfyUI 2026-12 (`#18719`, `#18748`, `#18777`) polymorphic `IMAGE` <-> `MASK` compatibility.
     pub fn accepts(self, incoming: PortType) -> bool {
-        self == PortType::Any || incoming == PortType::Any || self == incoming
+        self == PortType::Any
+            || incoming == PortType::Any
+            || self == incoming
+            || matches!(
+                (self, incoming),
+                (PortType::Image, PortType::Mask) | (PortType::Mask, PortType::Image)
+            )
     }
 }
 
@@ -180,7 +188,7 @@ pub fn builtin_node_registry() -> Vec<NodeTypeSpec> {
             kind: "QwenImageDiT".into(),
             title: "Qwen-Image-2.1 Omni DiT".into(),
             category: "Image Diffusion".into(),
-            default_model: "Qwen-Image-2.1-Q4_K.gguf".into(),
+            default_model: "qwen-image-2.1-step90000-Q4_K_M.gguf".into(),
             is_safetensors: false,
             full_ram_mb: 7400,
             streamed_ram_mb: 2350,
@@ -191,7 +199,7 @@ pub fn builtin_node_registry() -> Vec<NodeTypeSpec> {
             kind: "IdeogramDiT".into(),
             title: "Ideogram-4.6 Flow DiT".into(),
             category: "Image Diffusion".into(),
-            default_model: "Ideogram-4.6-dev-Q4_K.gguf".into(),
+            default_model: "Ideogram-4.6-dev-Q4_K_M.gguf".into(),
             is_safetensors: false,
             full_ram_mb: 5900,
             streamed_ram_mb: 2100,
@@ -219,6 +227,20 @@ pub fn builtin_node_registry() -> Vec<NodeTypeSpec> {
             streamed_ram_mb: 420,
             inputs: vec![PortSpec { name: "text".into(), port_type: PortType::Text }],
             outputs: vec![PortSpec { name: "audio".into(), port_type: PortType::Audio }],
+        },
+        NodeTypeSpec {
+            kind: "ImageMaskOps".into(),
+            title: "Image / Mask Invert & Size".into(),
+            category: "Image / Mask".into(),
+            default_model: "none".into(),
+            is_safetensors: false,
+            full_ram_mb: 16,
+            streamed_ram_mb: 16,
+            inputs: vec![PortSpec { name: "image".into(), port_type: PortType::Image }],
+            outputs: vec![
+                PortSpec { name: "image".into(), port_type: PortType::Image },
+                PortSpec { name: "mask".into(), port_type: PortType::Mask },
+            ],
         },
         NodeTypeSpec {
             kind: "PreviewOutput".into(),
@@ -441,6 +463,9 @@ pub fn import_comfyui_json(raw_json: &str) -> Result<WorkflowGraph, String> {
             "SaveImage" | "PreviewImage" => {
                 out_id = Some(id.clone());
                 Some("PreviewOutput")
+            }
+            "ImageInvert" | "Morphology" | "GetImageSize" | "MaskToImage" | "ImageToMask" => {
+                Some("ImageMaskOps")
             }
             _ => None,
         };
@@ -767,5 +792,22 @@ mod tests {
         assert!(plan.valid, "errors: {:?}", plan.errors);
         assert!(g.nodes.iter().any(|n| n.kind == "IdeogramDiT"));
         assert!(plan.fits_with_leafcutter_streaming);
+    }
+
+    #[test]
+    fn comfyui_mask_image_polymorphism_and_ops_import() {
+        assert!(PortType::Image.accepts(PortType::Mask));
+        assert!(PortType::Mask.accepts(PortType::Image));
+        assert!(!PortType::Text.accepts(PortType::Mask));
+        let comfy = r#"{
+            "nodes": [
+                { "id": 1, "type": "UnetLoaderGGUF", "pos": [40, 40], "widgets_values": ["qwen-image-2.1-step90000-Q4_K_M.gguf"] },
+                { "id": 5, "type": "ImageInvert", "pos": [340, 80], "widgets_values": [] },
+                { "id": 9, "type": "SaveImage", "pos": [680, 120], "widgets_values": ["out"] }
+            ],
+            "links": []
+        }"#;
+        let g = import_comfyui_json(comfy).expect("mask ops import");
+        assert!(g.nodes.iter().any(|n| n.kind == "ImageMaskOps"));
     }
 }

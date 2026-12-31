@@ -4,7 +4,19 @@ set -euo pipefail
 # Haru-4B full-duplex speech launcher for Kotoba (powered by speech.cpp + Vulkan)
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SPEECH_BIN="${SPEECH_BIN:-$ROOT/speech.cpp/build/speech}"
-MODEL="${HARU_MODEL:-/home/orangepi/Downloads/models/sakasegawa/Haru-4B-GGUF/Haru-4B-Q8_0.gguf}"
+MODEL="${HARU_MODEL:-}"
+if [[ -z "$MODEL" ]]; then
+    for cand in \
+        "/run/media/$USER"/*/Xander/models/sakasegawa/Haru-4B-GGUF/Haru-4B-Q8_0.gguf \
+        "/run/media/$USER"/*/models/sakasegawa/Haru-4B-GGUF/Haru-4B-Q8_0.gguf \
+        "/home/orangepi/Downloads/models/sakasegawa/Haru-4B-GGUF/Haru-4B-Q8_0.gguf"; do
+        if [[ -f "$cand" ]]; then
+            MODEL="$cand"
+            break
+        fi
+    done
+    MODEL="${MODEL:-/home/orangepi/Downloads/models/sakasegawa/Haru-4B-GGUF/Haru-4B-Q8_0.gguf}"
+fi
 DEVICE="${HARU_DEVICE:-Vulkan0}"
 LANG_CODE="${HARU_LANG:-en}"
 MAX_SECONDS="${HARU_MAX_SECONDS:-300}"
@@ -40,6 +52,14 @@ EOF
 if [[ "$MODE" == "-h" || "$MODE" == "--help" ]]; then
     usage
     exit 0
+fi
+
+if [[ "$MODE" == "studio" ]]; then
+    if [[ ! -x "$ROOT/target/release/haru-studio" ]]; then
+        echo "Building Kotoba Studio release binary..."
+        (cd "$ROOT" && cargo build --release --bin haru-studio)
+    fi
+    exec "$ROOT/target/release/haru-studio"
 fi
 
 if [[ ! -x "$SPEECH_BIN" ]]; then

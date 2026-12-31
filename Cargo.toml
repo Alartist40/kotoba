@@ -28,6 +28,7 @@ anyhow = "1.0"
 axum = "0.7"
 tower = "0.4"
 tower-http = { version = "0.6", features = ["cors"] }
+leafcutter = { path = "../cynapse-mini/engine/leafcutter_core/rust" }
 
 [dev-dependencies]
 tempfile = "3"
