@@ -1427,10 +1427,10 @@ async fn api_haru_text(
         let p = haru_path.to_string_lossy().to_string();
         let mut eng = leafcutter::inference::engine::Engine::load(&p)
             .map_err(|e| format!("Leafcutter Haru load failed: {e}"))?;
-        let chat = format!(
-            "<|im_start|>system\nYou are Haru, a warm, natural, concise conversational partner.<|im_end|>\n<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n<think>\n</think>\n"
+        let card = format!(
+            "You are the person described below, talking with the other person by voice.\n[Your Persona]\nA warm, natural, concise conversational partner.\n[Your Name]\nHaru\n[Situation]\nThe other person just said: \"{prompt}\". Respond naturally to them in 1 short sentence."
         );
-        eng.generate_text(&chat, max_toks, 0.2, 0.9)
+        eng.generate_haru_speak_first(&card, max_toks, 0.6, 0.95)
             .ok_or_else(|| "Haru embedded tokenizer unavailable".into())
     })
     .await;
@@ -1579,10 +1579,10 @@ async fn api_workflow_run(
                         let ps = hp.to_string_lossy().to_string();
                         let mut eng = leafcutter::inference::engine::Engine::load(&ps)
                             .map_err(|e| format!("{e}"))?;
-                        let chat = format!(
-                            "<|im_start|>system\nYou are Haru, a concise spoken dialogue assistant.<|im_end|>\n<|im_start|>user\n{p_in}<|im_end|>\n<|im_start|>assistant\n"
+                        let card = format!(
+                            "You are the person described below, talking with the other person by voice.\n[Your Persona]\nA warm, natural, concise conversational partner.\n[Your Name]\nHaru\n[Situation]\nRespond naturally in 1 short sentence to: \"{p_in}\""
                         );
-                        eng.generate_text(&chat, 20, 0.2, 0.9).ok_or_else(|| "no tok".into())
+                        eng.generate_haru_speak_first(&card, 16, 0.6, 0.95).ok_or_else(|| "no tok".into())
                     })
                     .await;
                     match res {

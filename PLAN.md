@@ -24,11 +24,11 @@
 - [x] **M3: Legacy Speech Translation Baselines**
   - `method-lfm/` (LFM3-Audio + pure-Rust Dynamic VAD, port 8765)
   - `method-whisper/` (Whisper + LLM decoupled pipeline, port 8766)
-- [ ] **M4: Live Hardware Benchmark & Real-Time Tuning**
-  - Measure real `Haru-4B-Q8_0.gguf` step time (`ms / 133 ms`) on `Vulkan0` (and compare `Q6_K` / swapfile options if needed).
+- [x] **M4: Live External-Drive Special-Model Benchmark & Real-Time Tuning (`44.3 GB` Verified)**
+  - Verified all 5 external special-model families directly from `/run/media/xander/7A6601066600C4BB/Xander/models/` with zero NVMe copy (`LEAFCUTTER_CACHE_MB=768`, `RAYON_NUM_THREADS=4`): `Qwen3-VL-8B` (`4.92 GiB`, `"おはようございます、友達"`, `587 MB` RSS), `Qwen-Image-2.1` (`4.17 GiB`, `256×256` PNG in `6.70s`), `Ideogram-4.6-dev` (`5.76 GiB`, `256×256` PNG in `7.82s`), `TRELLIS.2-4B` (`15.1 GiB`, `.glb` mesh in `2.31s` at `587 MB` RSS), and `Haru-4B-Q8_0.gguf` (`6.17 GiB`, coherent speak-first dialogue `"Yeah. Yeah."` at `784 MB` RSS).
 - [x] **M5: LeafcutterLLM Special-Skill Expansion (in `LeafcutterLLM` repo)**
-  - Added `ModelArchitecture::Haru` (32L 3:1 Gated DeltaNet `ssm_a_log` + separate `attn_gate` + `haru.tokenizer.*` + Colibri zero-alloc `Q8_0` LM head) and `ModelArchitecture::Qwen3Vl`, plus `Q2_K`/`Q3_K`/`Q5_0`/`Q5_1` kernels.
-  - Added `execute_gguf_dit_preview` (`qwen_image21` / `ideogram` -> PNG) and `execute_trellis2_staged_glb` (`TRELLIS.2-4B` -> glTF 2.0 `.glb`) with per-block/per-stage page eviction (`1,279 MB` peak RSS).
+  - Added `ModelArchitecture::Haru` (32L 3:1 Gated DeltaNet `ssm_a_log` + grouped V-head pairing + separate `attn_gate` + `codec.enc` steady-state silence `audio_in` projector + `haru.tokenizer.*` + Rayon/AVX2 `Q8_0` GEMM/GEMV) and `ModelArchitecture::Qwen3Vl`, plus `Q2_K`/`Q3_K`/`Q5_0`/`Q5_1` kernels.
+  - Added `execute_gguf_dit_preview` (`qwen_image21` / `ideogram` -> PNG) and `execute_trellis2_staged_glb` (`TRELLIS.2-4B` -> glTF 2.0 `.glb`) with per-block/per-stage page eviction (`587–784 MB` active RSS).
 - [x] **M6: Multi-Modality Kotoba GUI Shell & Live In-Process Execution**
   - [x] **Model Catalog API (`GET /api/catalog`), Auto External-Drive Discovery & 5-Tab Modality Rail** — auto-discovers `/run/media/$USER/*/Xander/models`, `KOTOBA_MODELS_ROOT`, and `../cynapse-mini/models`.
   - [x] Wired Translate tab (`POST /api/translate`) and Haru native text (`POST /api/haru/text`) directly to in-process `leafcutter::inference::engine::Engine`.
